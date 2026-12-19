@@ -219,7 +219,8 @@ options! {
         "tree_lod_distance" => row("Tree detail distance",
             "Trees keep their full 3D detail further out (from PengVIn). From 1 to more takes a restart.").slider(),
         "draw_scale" => row("Draw distance",
-            "How far away objects and grass keep their detail. Below 100%, the game also hides more small objects.")
+            "How far away objects and grass keep their detail. Below 100%, the game also hides more small objects. \
+             Above 150% (up to PengVIn's 300%) costs CPU time in the city.")
             .slider(),
         "crowd_density" => row("Pedestrian density", "Fewer pedestrians take load off the CPU in busy areas.").slider(),
         "traffic_density" => row("Traffic density",
