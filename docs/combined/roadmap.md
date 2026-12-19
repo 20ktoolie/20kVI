@@ -25,6 +25,36 @@ Alle neuen Optionen sind standardmäßig **aus**. So schreibt es die Projektrege
 
 ---
 
+## Phase 0a: Den Runner in den Americas Launcher bringen (Voraussetzung für alles)
+
+Du startest das Spiel über den **Americas Launcher**. Der startet heute das **originale VODKA** aus seinem eigenen Quellordner, mit dem Stand von skuza-oss/vodka. **Keins der Features oben läuft dort.** Bevor irgendetwas getestet werden kann, muss der Launcher unseren Runner starten.
+
+So bindet der Launcher Runner ein (aus seiner `Data/runners.json`):
+- Er klont ein Git-Repository, baut es und startet die Exe mit `run "{gameExe}" --execute`.
+- Der Vodka-Eintrag baut mit `set "RUSTFLAGS=-C target-cpu=x86-64-v3"` und `cargo build --release --locked -p larp`, Exe `target\release\vodka.exe`. Unser Repo baut genauso. Der 5600X unterstützt x86-64-v3 (AVX2), und `Cargo.lock` ist aktuell.
+- Umgebungsvariablen pro Runner stehen in den Startoptionen des Launchers. Dort kommen auch unsere `LARP_*`-Schalter hin.
+
+Drei mögliche Wege:
+
+| Weg | Wie | Haken |
+| --- | --- | --- |
+| **A: Vodka-Ordner umleiten** (empfohlen) | In den Launcher-Einstellungen den Vodka-Ordner (`VodkaRoot`) auf einen **eigenen Klon** von 20kVI zeigen lassen | Ich weiß nicht sicher, ob der Launcher dort selbst `git pull` oder einen Reset macht. Deshalb ein eigener Klon nur für den Launcher, **nie** der Entwicklungsordner |
+| B: Custom-Runner-Platz | Git-URL von 20kVI in „Custom Runner 1“ eintragen | Das Repo ist privat. Ob der Launcher mit deinem GitHub-Login klonen kann, ist ungeprüft. Der Platz erwartet außerdem `victory.exe` statt `vodka.exe` |
+| C: Repo öffentlich machen + B | 20kVI auf öffentlich stellen | Deine Entscheidung. Der Code wird dann für alle sichtbar |
+
+**Zu prüfen beim ersten Start über den Launcher:**
+- Im Log steht die Version unseres Builds.
+- Die DLSS-, FSR- und XeSS-Dateien (`target\release\dlss` usw.) liegen im Klon. Die empfohlenen Umgebungsvariablen des Launchers zeigen auf `{sourceDir}\target\release\…`.
+
+### Wichtig: deine Startoptionen beißen sich mit zwei Features
+
+In deinen Startoptionen für Vodka steht `LARP_DSTORAGE_WORKERS=6`. Das hat zwei Folgen:
+
+- **Load boost** schaltet sich ab, sobald `LARP_DSTORAGE_WORKERS` gesetzt ist. So ist es gebaut: Wer die Worker selbst festlegt, behält seine Zahl. Für den Load-boost-Test die Variable entfernen.
+- **Read-ahead** liest heute den 4. wartenden Auftrag voraus, ausgelegt für 4 gleichzeitige Worker. Mit 6 festen Workern startet dieser Auftrag sofort, und der Hinweis kommt zu spät. → Code-Aufgabe 1.4: den Abstand an die echte Worker-Zahl koppeln.
+
+---
+
 ## Phase 0: Erst testen, dann weiterbauen (Spieltest, höchste Priorität)
 
 Neun Features sind gebaut, keins ist im Spiel bestätigt. Bevor neue dazukommen, sollte feststehen, dass die vorhandenen laufen. Jeder Fehler, der jetzt auffällt, ist billiger als einer unter fünf weiteren Features.
@@ -79,11 +109,11 @@ Das Skript nennt die Speicherpools, die stetig wachsen. Mit dieser Liste kann ic
 
 ## Phase 1: Aufräumen, was schon da ist (Code, klein)
 
-### 1.1 Launcher nachziehen
-Der Launcher (`launcher/src/controls.ts`, `graphics-presets.ts`) kennt keine der neuen Optionen. Sie sind nur über F10, `settings.ini` und Umgebungsvariablen erreichbar.
-- Prüfen, ob die Regler-Grenzen im Launcher aus der Options-Liste des Runners kommen oder fest eingetragen sind. Sind sie fest, endet `draw_scale` dort bei 150 %.
-- Die neuen Schalter in die passenden Launcher-Seiten aufnehmen.
-- Texte in `launcher/src/locales` mindestens für Deutsch und Englisch ergänzen.
+### 1.1 Einstellen ohne Launcher-Oberfläche
+Du nutzt den Americas Launcher, nicht VODKAs eigenen. Dessen Oberfläche kennt unsere Optionen nicht, und das ist auch nicht nötig:
+- **Im Spiel:** F10, alle neuen Optionen stehen dort.
+- **Dauerhaft:** `settings.ini` neben `vodka.exe` oder die Umgebungsvariablen in den Startoptionen des Americas Launchers, z. B. `LARP_STREAM_LOOKAHEAD=1.5`, `LARP_READ_AHEAD=on`, `LARP_FAST_CPU_JOBS=1`.
+- VODKAs eigener Launcher (`launcher/`) bleibt unverändert. Er ist für dich nicht relevant.
 
 ### 1.2 Hook-Bytes gegen die Exe testen
 Ich habe die Bytes aller Hooks einmal von Hand gegen deine Exe geprüft. Alle stimmen.
@@ -96,9 +126,9 @@ Nach der Projektregel bekommen riskante Änderungen ein unabhängiges Review. Ka
 - Read-ahead: Lebensdauer der Dateireferenz über Threads hinweg.
 - Streaming lookahead: läuft in einem heißen Pfad.
 
-### 1.4 Read-ahead verfeinern (nach Messung)
+### 1.4 Read-ahead verfeinern (dringend, wegen deiner Startoptionen)
+- `AHEAD_AFTER` (heute fest 3) an die echte Zahl laufender Worker koppeln: Primär- plus Burst-Worker, mit Load boost auch dessen Helfer, mit `LARP_DSTORAGE_WORKERS` deren Zahl. Bei deinen 6 festen Workern wirkt der Read-ahead sonst kaum.
 - Die Dateizuordnung (`CreateFileMappingW`) einmal pro Datei halten statt bei jedem Hinweis neu anlegen.
-- `AHEAD_AFTER` (heute 3) an die echte Worker-Zahl koppeln, wenn der Load boost läuft.
 
 ### 1.5 Streaming lookahead absichern
 - Prüfen, ob die Entfernungen des Spiels wirklich in Metern sind. Eine Testfahrt mit Logausgabe der Geschwindigkeit reicht.
@@ -160,7 +190,7 @@ Ein eigener NVIDIA-Treiber ist kein gangbarer Weg (siehe `linux-vorteile.md`). D
 ### 3.2 Profil für deinen PC
 Der Design-Plan sieht ein Profil mit Voreinstellungen für RTX 5070 und 5600X vor. Es gibt noch keins.
 - Erst nach Phase 0, mit den Werten, die sich bewährt haben.
-- Ein Eintrag in `launcher/src/graphics-presets.ts`, z. B. „20kVI empfohlen“, plus die passende `settings.ini`-Vorlage.
+- Als fertiger Satz Umgebungsvariablen für die Startoptionen des Americas Launchers, plus eine passende `settings.ini`-Vorlage.
 
 ### 3.3 Engine-Felder aus „untested“ übernehmen
 VODKA kennt viele Engine-Einstellungen, führt sie aber als ungetestet. Kandidaten, die zu deinen Problemen passen:
@@ -188,14 +218,16 @@ PengVIn hält einen 2,2-GB-Speicherpool des Spiels nur reserviert und belegt ihn
 
 ## Empfohlene Reihenfolge
 
-1. **Phase 0** (du): Grundtest, Texturtest beim Fahren, lange Sitzung für das Leck.
-2. **1.1–1.3** (ich): Launcher, Exe-Bytetest, Review. Parallel zu deinen Tests möglich.
-3. **Auswertung** deiner Ergebnisse, Fehler beheben, bewährte Optionen als Standard vorschlagen.
-4. **2.1 Long Shadows**: der größte sichtbare Gewinn, der noch fehlt.
-5. **2.4 RT Custom**: großer FPS-Hebel bei überschaubarem Aufwand.
-6. **3.1 Shader-Optimierung**: braucht deine Messung.
-7. **3.2 Profil** mit allen bewährten Werten.
-8. Danach 2.2, 2.5, 2.3 und 3.4 nach Bedarf.
+1. **Phase 0a** (du, mit meiner Anleitung): Den Americas Launcher auf unseren Runner umstellen. Ohne das läuft nichts von dem, was gebaut ist.
+2. **1.4** (ich): Read-ahead an die Worker-Zahl koppeln, wegen `LARP_DSTORAGE_WORKERS=6`.
+3. **Phase 0** (du): Grundtest, Texturtest beim Fahren, lange Sitzung für das Leck.
+4. **1.2–1.3** (ich): Exe-Bytetest, Review. Parallel zu deinen Tests möglich.
+5. **Auswertung** deiner Ergebnisse, Fehler beheben, bewährte Optionen als Standard vorschlagen.
+6. **2.1 Long Shadows**: der größte sichtbare Gewinn, der noch fehlt.
+7. **2.4 RT Custom**: großer FPS-Hebel bei überschaubarem Aufwand.
+8. **3.1 Shader-Optimierung**: braucht deine Messung.
+9. **3.2 Profil** mit allen bewährten Werten, als Startoptionen für den Americas Launcher.
+10. Danach 2.2, 2.5, 2.3 und 3.4 nach Bedarf.
 
 ## Für jeden Schritt gilt
 
