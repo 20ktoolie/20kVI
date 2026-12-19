@@ -302,6 +302,8 @@ options! {
     }
     SHADOWS("Shadows and ray tracing") {
         "directional_shadow_quality" => row("Sun shadows", "Quality of the sun's shadows."),
+        "sun_shadows" => row("Sun shadows (extended)",
+            "High: a sharper, larger sun shadow map reaching further (from PengVIn). Takes effect after a restart."),
         "local_shadow_quality" => row("Local light shadows", "Quality of shadows cast by nearby lights."),
         "rt_directional_shadows" => row("Ray-traced sun shadows", "Quality of ray-traced shadows cast by the sun."),
         "rt_local_shadows" => row("Ray-traced local shadows", "Quality of ray-traced shadows cast by nearby lights."),

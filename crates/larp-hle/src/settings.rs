@@ -301,7 +301,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
-        Target::TextureDetail | Target::FirstPerson => match text.trim() {
+        Target::TextureDetail | Target::FirstPerson | Target::SunShadows => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
             "2" if s.target == Target::TextureDetail => Some(2.0),
@@ -417,6 +417,8 @@ fn ours(def: &Setting, value: Option<f64>) {
             use larp_gpu::overlay::advisor;
             advisor::set_mode(advisor::Mode::from_setting(value));
         }
+        // Read once, before the title runs, by `apps/larp` through [`sun_shadows_high`].
+        Target::SunShadows => {}
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -463,6 +465,7 @@ fn ours_status(def: &Setting) -> String {
         Target::FirstPerson
         | Target::FirstPersonFov
         | Target::ScreenEffect(_)
+        | Target::SunShadows
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -725,6 +728,34 @@ pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
         .is_none_or(|v| v >= 0.5)
 }
 
+/// Whether this run asks for the extended sun shadows (`sun_shadows = high`:
+/// the variable's value, else the file's at the start; not before the
+/// settings are loaded): for `apps/larp`'s patch before the title runs.
+pub fn sun_shadows_high() -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| sun_shadows_asked(&s.opts))
+}
+
+fn sun_shadows_asked(opts: &[Opt]) -> bool {
+    opts.iter()
+        .find(|o| o.def.target == Target::SunShadows)
+        .and_then(Opt::written)
+        .is_some_and(|v| v >= 0.5)
+}
+
+/// The title's sun shadow quality (`directional_shadow_quality`) to write
+/// with the extended sun shadows: the hooked atlas sizing answers only the
+/// title's High (Series X) policy, so anything but an explicit Low becomes
+/// High (Ultra too: it is never passed to an unverified sizing policy).
+/// Without them, the title's value as it is.
+pub fn sun_shadow_quality(title: Option<f64>, high: bool) -> Option<f64> {
+    match title {
+        _ if !high => title,
+        Some(low) if low == 0.0 => Some(low),
+        _ => Some(2.0),
+    }
+}
+
 /// The title's settings manager is hooked: its apply always, its update's
 /// condition if `live` (else every change waits for the next start).
 pub fn hooked(manager: &'static SettingsManager, live: bool) {
@@ -896,7 +927,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
-            | Target::PerfAlerts => None,
+            | Target::PerfAlerts
+            | Target::SunShadows => None,
         }
     }
 }
@@ -942,7 +974,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
-            | Target::PerfAlerts => {}
+            | Target::PerfAlerts
+            | Target::SunShadows => {}
         }
     }
 }
@@ -1061,6 +1094,21 @@ pub unsafe fn applying(block: *mut u8) {
         unsafe { apply_draw_scale(block, &s.opts, Some(scale)) };
         if first {
             ours.push(format!("draw_scale {}%", (scale * 100.0).round() as u32));
+        }
+    }
+    if sun_shadows_asked(&s.opts)
+        && let Some(o) = s.opts.iter().find(|o| o.def.key == "directional_shadow_quality")
+    {
+        // SAFETY: the caller's block, writable; a field of the table.
+        let was = unsafe { get(block, o.def.target) };
+        if let Some(v) = sun_shadow_quality(was, true)
+            && Some(v) != was
+        {
+            // SAFETY: as above.
+            unsafe { put(block, o.def.target, v) };
+            if first {
+                ours.push(format!("directional_shadow_quality {v} (sun_shadows high)"));
+            }
         }
     }
     // SAFETY: the caller's block, writable.
@@ -1598,6 +1646,16 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extended_sun_shadows_raise_the_title_quality_unless_low() {
+        assert_eq!(sun_shadow_quality(Some(1.0), true), Some(2.0));
+        assert_eq!(sun_shadow_quality(Some(3.0), true), Some(2.0));
+        assert_eq!(sun_shadow_quality(None, true), Some(2.0));
+        assert_eq!(sun_shadow_quality(Some(0.0), true), Some(0.0));
+        assert_eq!(sun_shadow_quality(Some(1.0), false), Some(1.0));
+        assert_eq!(sun_shadow_quality(None, false), None);
+    }
 
     #[test]
     fn low_draw_scale_floors_objects_but_keeps_scaling_grass_and_culling() {

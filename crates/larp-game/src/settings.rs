@@ -101,6 +101,9 @@ pub enum Target {
     StickSensitivity(Stick),
     /// How one of the pad's sticks answers small moves: 0 linear, 1 quadratic.
     StickCurve(Stick),
+    /// The sun's shadows (`apps/larp` `sun_shadows`): 0 the title's own,
+    /// 1 high (a 4096 atlas tile and further-reaching near cascades).
+    SunShadows,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -139,6 +142,7 @@ impl Target {
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
             Target::StickCurve(_) => Some("linear"),
+            Target::SunShadows => Some("native"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -177,7 +181,8 @@ impl Target {
             | Target::RainFix
             | Target::PerfAlerts
             | Target::StickSensitivity(_)
-            | Target::StickCurve(_) => false,
+            | Target::StickCurve(_)
+            | Target::SunShadows => false,
         }
     }
 }
@@ -791,6 +796,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_AIM_VIGNETTE"),
     },
     Setting {
+        key: "sun_shadows",
+        page: Page::Picture,
+        label: "Sun shadows (extended)",
+        about: "Experimental, game build 1.0.2.1 only. High: four times the sun shadow map and further-reaching near cascades (from PengVIn). Costs GPU time and about 100 MB VRAM.",
+        target: Target::SunShadows,
+        choices: &[c("native", 0.0), c("high", 1.0)],
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_SUN_SHADOWS"),
+    },
+    Setting {
         key: "dark_edges",
         page: Page::Picture,
         label: "Dark screen edges",
@@ -1328,6 +1343,19 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn sun_shadows_is_a_start_only_layer_option_defaulting_to_native() {
+        let s = SETTINGS.iter().find(|s| s.key == "sun_shadows").expect("sun_shadows");
+        assert_eq!(s.target, Target::SunShadows);
+        assert_eq!(s.page, Page::Picture);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("native", 0.0), ("high", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("native"));
+        assert!(!s.target.in_block());
+        assert!(!s.at_launch());
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_SUN_SHADOWS"));
     }
 
     #[test]
