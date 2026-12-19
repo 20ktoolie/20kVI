@@ -232,6 +232,8 @@ options! {
         "aim_vignette" => row("Aim and speed vignette", "Darkens the corners while you aim or drive fast."),
         "dark_edges" => row("Dark screen edges",
             "Darkens the borders of the picture. If the edges look blocky with this off, turn it back on."),
+        "underwater_glass" => row("Underwater glass fix",
+            "Under water, glass shows what is behind it instead of black (from PengVIn). Takes effect after a restart."),
         "heat_haze" => row("Heat haze", "Shimmer above hot roads and engines."),
         "colour_filter" => row("Colour filter",
             "Takes the warm yellow-green tint out of the picture (from PengVIn). SDR only; the HUD stays as it is.")

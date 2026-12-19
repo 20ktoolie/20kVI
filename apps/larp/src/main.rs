@@ -21,6 +21,7 @@ mod shader;
 mod subrender;
 mod shader_manifest;
 mod sun_shadows;
+mod glass_scene;
 mod native_jobs;
 mod tree_lod;
 mod translate;

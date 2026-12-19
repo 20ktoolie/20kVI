@@ -519,6 +519,16 @@ pub struct TreeLod {
     pub coverage: CallSite,
 }
 
+/// PengVIn `crates/pengvin-game/src/hooks/effects.rs` (GPL-3.0): in the
+/// title's set-up of a pass's shared resources (0x204CB0), the test of the
+/// pass type that sends types 0xB and 0x2B to bind the title's black texture
+/// and far depth over the scene copy and depth glass refracts.
+#[derive(Debug, Clone, Copy)]
+pub struct GlassScene {
+    pub default_test: usize,
+    pub default_test_code: &'static [u8; 8],
+}
+
 /// PengVIn `apps/pengvin/src/title/native_jobs.rs` (GPL-3.0): four of the
 /// title's hot job functions, replaced whole by AVX2 versions of the same work.
 #[derive(Debug, Clone, Copy)]
@@ -1362,6 +1372,8 @@ pub struct Hooks {
     pub tree_lod: Option<TreeLod>,
     /// AVX2 versions of four hot job functions (`apps/larp` `native_jobs`).
     pub native_jobs: Option<NativeJobs>,
+    /// Glass under water keeps its scene copy (`apps/larp` `glass_scene`).
+    pub glass_scene: Option<GlassScene>,
     pub instance_list: Option<InstanceList>,
     pub record_room: Option<RecordRoom>,
     pub speech: Option<Speech>,
@@ -2142,6 +2154,12 @@ const HOOKS: &[Hooks] = &[Hooks {
         fade: CallSite { rva: 0x4E6_538F, bytes: [0xE8, 0x4C, 0x03, 0x00, 0x00] },
         selection: CallSite { rva: 0x4EC_70D1, bytes: [0xE8, 0x0A, 0x6F, 0x1A, 0xFB] },
         coverage: CallSite { rva: 0xDE_1E4B, bytes: [0xE8, 0x10, 0x21, 0x39, 0x04] },
+    }),
+    // `mov eax, esi; or eax, 0x20; cmp eax, 0x2B`, before `je 0x20533E`. Every
+    // branch to these bytes lands on the first one.
+    glass_scene: Some(GlassScene {
+        default_test: 0x20_5046,
+        default_test_code: &[0x89, 0xF0, 0x83, 0xC8, 0x20, 0x83, 0xF8, 0x2B],
     }),
     native_jobs: Some(NativeJobs {
         index_lookup: Function { rva: 0x4_7DC0, entry: &[0x56, 0x83, 0x79, 0x1C, 0x00], rip_relative: &[] },

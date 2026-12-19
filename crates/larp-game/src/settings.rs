@@ -119,6 +119,9 @@ pub enum Target {
     /// More DirectStorage workers while the title loads (`larp_hle`
     /// dstorage `work_while_loading`): 0 off, 1 on.
     LoadBoost,
+    /// Glass under water keeps its scene copy (`apps/larp` `glass_scene`):
+    /// 0 the title's black, 1 fixed.
+    UnderwaterGlass,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -163,6 +166,7 @@ impl Target {
             Target::StreamLookahead => Some("off"),
             Target::FastCpuJobs => Some("off"),
             Target::LoadBoost => Some("off"),
+            Target::UnderwaterGlass => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -207,7 +211,8 @@ impl Target {
             | Target::TreeLodDistance
             | Target::StreamLookahead
             | Target::FastCpuJobs
-            | Target::LoadBoost => false,
+            | Target::LoadBoost
+            | Target::UnderwaterGlass => false,
         }
     }
 }
@@ -851,6 +856,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HEAT_HAZE"),
     },
     Setting {
+        key: "underwater_glass",
+        page: Page::Picture,
+        label: "Underwater glass fix",
+        about: "Experimental, game build 1.0.2.1 only. Under water, windows and other glass show what is behind them instead of black (from PengVIn).",
+        target: Target::UnderwaterGlass,
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_UNDERWATER_GLASS"),
+    },
+    Setting {
         key: "load_boost",
         page: Page::Picture,
         label: "Load boost",
@@ -1429,6 +1444,17 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn underwater_glass_is_a_start_only_layer_switch_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "underwater_glass").expect("underwater_glass");
+        assert_eq!(s.target, Target::UnderwaterGlass);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_UNDERWATER_GLASS"));
     }
 
     #[test]

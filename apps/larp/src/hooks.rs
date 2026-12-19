@@ -2855,6 +2855,25 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
     }
 }
 
+/// Glass under water keeps the scene copy the title makes for it
+/// (`underwater_glass = on`, `crate::glass_scene`) in the image at `base`,
+/// if asked for and it is a build we have the site for. Call before the
+/// title runs.
+pub fn underwater_glass(blake3_hex: &str, base: usize) {
+    if !larp_hle::settings::underwater_glass() {
+        return;
+    }
+    let Some(g) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.glass_scene) else {
+        tracing::warn!("hook: none for this build (underwater glass): glass under water stays black");
+        return;
+    };
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`; `patch` compares first.
+    match unsafe { crate::glass_scene::place(base, g) } {
+        Ok(()) => println!("glass          under water it keeps the scene copy the title makes for it"),
+        Err(e) => tracing::warn!("hook: underwater glass at title+{:#x} not placed: {e}; glass under water stays black", g.default_test),
+    }
+}
+
 /// The AVX2 job functions (`fast_cpu_jobs = on`, `crate::native_jobs`) in the
 /// image at `base`, if asked for and it is a build we have the sites for.
 /// Call before the title runs.
