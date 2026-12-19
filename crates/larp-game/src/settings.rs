@@ -110,6 +110,9 @@ pub enum Target {
     /// The tree LOD distance (`apps/larp` `tree_lod`): 1 the title's own, up
     /// to 10 times the detailed mesh's reach (capped at 500 m).
     TreeLodDistance,
+    /// The streaming lookahead (`larp_gpu::lookahead`): seconds ahead the
+    /// camera's way streamed textures are asked for; 0 off.
+    StreamLookahead,
     /// AVX2 versions of four hot job functions (`apps/larp` `native_jobs`):
     /// 0 the title's, 1 ours.
     FastCpuJobs,
@@ -157,6 +160,7 @@ impl Target {
             Target::SunShadows => Some("native"),
             Target::ColourFilter => Some("off"),
             Target::TreeLodDistance => Some("1"),
+            Target::StreamLookahead => Some("off"),
             Target::FastCpuJobs => Some("off"),
             Target::LoadBoost => Some("off"),
             Target::DrawScale
@@ -201,6 +205,7 @@ impl Target {
             | Target::SunShadows
             | Target::ColourFilter
             | Target::TreeLodDistance
+            | Target::StreamLookahead
             | Target::FastCpuJobs
             | Target::LoadBoost => false,
         }
@@ -866,6 +871,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_FAST_CPU_JOBS"),
     },
     Setting {
+        key: "stream_lookahead",
+        page: Page::Picture,
+        label: "Streaming lookahead",
+        about: "Experimental. Driving or flying fast, textures ahead are asked for their full detail as if you were already this far along, so roads are not one colour when you reach them. Costs some VRAM while moving; standing or walking nothing changes.",
+        target: Target::StreamLookahead,
+        choices: &[c("off", 0.0), c("1 s", 1.0), c("1.5 s", 1.5), c("2 s", 2.0)],
+        when: When::Now,
+        env: Some("LARP_STREAM_LOOKAHEAD"),
+    },
+    Setting {
         key: "tree_lod_distance",
         page: Page::Picture,
         label: "Tree detail distance",
@@ -1436,6 +1451,17 @@ mod tests {
         assert!(!s.target.in_block());
         assert!(matches!(s.when, When::Start(_)));
         assert_eq!(s.env, Some("LARP_FAST_CPU_JOBS"));
+    }
+
+    #[test]
+    fn stream_lookahead_is_a_live_layer_option_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "stream_lookahead").expect("stream_lookahead");
+        assert_eq!(s.target, Target::StreamLookahead);
+        assert_eq!(s.choices.iter().map(|c| c.value).collect::<Vec<_>>(), [0.0, 1.0, 1.5, 2.0]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Now));
+        assert_eq!(s.env, Some("LARP_STREAM_LOOKAHEAD"));
     }
 
     #[test]

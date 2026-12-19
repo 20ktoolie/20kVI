@@ -2068,6 +2068,13 @@ extern "system" fn upscaler_mode_picked() -> u32 {
         picked
     };
     larp_hle::dlss::mode_picked(picked, answered);
+    // The postfx chain picks its upscaler once a frame, on the thread whose
+    // viewport [`camera`] reads: the streaming lookahead follows it there.
+    if larp_gpu::lookahead::asked()
+        && let Some(c) = camera()
+    {
+        larp_gpu::lookahead::note_camera([c.matrix[3][0], c.matrix[3][1], c.matrix[3][2]]);
+    }
     answered
 }
 
@@ -2417,20 +2424,27 @@ pub fn view_pool_free(blake3_hex: &str, base: usize) {
 /// levels through its own jobs and sets its own views; a texture whose
 /// class has fewer levels is capped by the title after this, as before.
 extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f32) -> u32 {
-    let x = d2 * scale;
     // With none the title reads nothing (the pointer need not be one).
-    let i = if n == 0 {
-        0
+    let thresholds: &[f32] = if n == 0 {
+        &[]
     } else {
         // SAFETY: the title's `n` thresholds, as the function it replaces
         // reads them.
-        let thresholds = unsafe { std::slice::from_raw_parts(thresholds, n as usize) };
-        thresholds.iter().position(|&t| t > x).unwrap_or(n as usize)
+        unsafe { std::slice::from_raw_parts(thresholds, n as usize) }
     };
-    let band = 3u32.saturating_sub(i as u32);
+    let band = band_for(d2, thresholds, scale, larp_gpu::lookahead::ahead_now());
     // The player's texture detail, or the streaming pressure's thinning by
     // distance where that asks for more (`larp_hle::cardmem::band_drop`).
     band.saturating_sub(larp_hle::cardmem::band_drop(band))
+}
+
+/// The title's band rule for a texture at squared distance `d2`, as it is
+/// once the camera has gone `ahead` metres nearer
+/// (`larp_gpu::lookahead`, 0 for the title's own): 3 the finest.
+fn band_for(d2: f32, thresholds: &[f32], scale: f32, ahead: f32) -> u32 {
+    let x = larp_gpu::lookahead::predicted_d2(d2, ahead) * scale;
+    let i = thresholds.iter().position(|&t| t > x).unwrap_or(thresholds.len());
+    3u32.saturating_sub(i as u32)
 }
 
 /// Replaces the title's band choice of streamed textures in the image at
@@ -3656,6 +3670,33 @@ pub fn population(blake3_hex: &str, base: usize) {
     }
     larp_hle::population::mark_hooked(crowd_ok, traffic_ok);
     larp_hle::population::set_hook_targets(&HOOK_CROWD_CAP, &HOOK_CROWD, &HOOK_TRAFFIC);
+}
+
+#[cfg(test)]
+mod stream_band_tests {
+    use super::*;
+
+    // Thresholds four times apart in squared distance: 50, 100 and 200 m.
+    const T: [f32; 3] = [2500.0, 10_000.0, 40_000.0];
+
+    #[test]
+    fn with_nothing_ahead_the_band_is_the_titles() {
+        assert_eq!(band_for(30.0 * 30.0, &T, 1.0, 0.0), 3);
+        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 0.0), 2);
+        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 0.0), 1);
+        assert_eq!(band_for(300.0 * 300.0, &T, 1.0, 0.0), 0);
+        assert_eq!(band_for(1.0, &[], 1.0, 0.0), 3);
+    }
+
+    #[test]
+    fn the_way_ahead_asks_for_the_finer_band_earlier() {
+        // 150 m with 75 m ahead is asked for as at 75 m.
+        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 75.0), 2);
+        // 80 m with 40 m ahead: the finest band already.
+        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 40.0), 3);
+        // The title's own scale still applies after the prediction.
+        assert_eq!(band_for(150.0 * 150.0, &T, 4.0, 75.0), 1);
+    }
 }
 
 #[cfg(test)]

@@ -134,6 +134,7 @@ mod texlevels;
 mod texture;
 mod titleviews;
 pub mod grade;
+pub mod lookahead;
 mod planes;
 mod stall;
 #[cfg(feature = "diagnostics")]

@@ -214,6 +214,8 @@ options! {
             "Uses more CPU threads to unpack data while the game loads, not while you play. Takes effect after a restart."),
         "fast_cpu_jobs" => row("Fast CPU jobs",
             "Runs four of the game's busiest CPU jobs as faster AVX2 versions (from PengVIn). Takes effect after a restart."),
+        "stream_lookahead" => row("Streaming lookahead",
+            "Driving fast, textures ahead load their detail earlier, so roads are not blurry when you reach them. Uses some VRAM while moving."),
         "tree_lod_distance" => row("Tree detail distance",
             "Trees keep their full 3D detail further out (from PengVIn). From 1 to more takes a restart.").slider(),
         "draw_scale" => row("Draw distance",
