@@ -113,6 +113,9 @@ pub enum Target {
     /// AVX2 versions of four hot job functions (`apps/larp` `native_jobs`):
     /// 0 the title's, 1 ours.
     FastCpuJobs,
+    /// More DirectStorage workers while the title loads (`larp_hle`
+    /// dstorage `work_while_loading`): 0 off, 1 on.
+    LoadBoost,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -155,6 +158,7 @@ impl Target {
             Target::ColourFilter => Some("off"),
             Target::TreeLodDistance => Some("1"),
             Target::FastCpuJobs => Some("off"),
+            Target::LoadBoost => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -197,7 +201,8 @@ impl Target {
             | Target::SunShadows
             | Target::ColourFilter
             | Target::TreeLodDistance
-            | Target::FastCpuJobs => false,
+            | Target::FastCpuJobs
+            | Target::LoadBoost => false,
         }
     }
 }
@@ -841,6 +846,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HEAT_HAZE"),
     },
     Setting {
+        key: "load_boost",
+        page: Page::Picture,
+        label: "Load boost",
+        about: "Experimental. While the game loads (no game frame for a quarter second), more CPU threads unpack textures and other data. Gameplay keeps the usual workers, so it does not add stutter there.",
+        target: Target::LoadBoost,
+        choices: SWITCH,
+        when: When::Start("the workers are started once, at the first load"),
+        env: Some("LARP_LOAD_BOOST"),
+    },
+    Setting {
         key: "fast_cpu_jobs",
         page: Page::Picture,
         label: "Fast CPU jobs",
@@ -1399,6 +1414,17 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn load_boost_is_a_start_only_layer_switch_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "load_boost").expect("load_boost");
+        assert_eq!(s.target, Target::LoadBoost);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_LOAD_BOOST"));
     }
 
     #[test]

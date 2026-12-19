@@ -307,7 +307,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter | Target::FastCpuJobs => {
+        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter | Target::FastCpuJobs | Target::LoadBoost => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -424,6 +424,8 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::ColourFilter => larp_gpu::grade::ask(value.is_some_and(|v| v >= 0.5)),
         // Read once, before the title runs, by `apps/larp` through [`fast_cpu_jobs`].
         Target::FastCpuJobs => {}
+        // Read once, as the DirectStorage workers start, through [`load_boost`].
+        Target::LoadBoost => {}
         Target::TreeLodDistance => TREE_LOD_DISTANCE.store((value.unwrap_or(1.0) as f32).to_bits(), Ordering::Relaxed),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
@@ -475,6 +477,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::ColourFilter
         | Target::TreeLodDistance
         | Target::FastCpuJobs
+        | Target::LoadBoost
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -746,6 +749,15 @@ pub fn tree_lod_distance() -> f32 {
     f32::from_bits(TREE_LOD_DISTANCE.load(Ordering::Relaxed))
 }
 
+/// Whether this run asks for the load boost (`load_boost = on`; not before
+/// the settings are loaded): for the DirectStorage workers' start.
+pub fn load_boost() -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| {
+        s.opts.iter().find(|o| o.def.target == Target::LoadBoost).and_then(Opt::written).is_some_and(|v| v >= 0.5)
+    })
+}
+
 /// Whether this run asks for the AVX2 job functions (`fast_cpu_jobs = on`;
 /// not before the settings are loaded): for `apps/larp`'s patch before the
 /// title runs.
@@ -959,7 +971,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::SunShadows
             | Target::ColourFilter
             | Target::TreeLodDistance
-            | Target::FastCpuJobs => None,
+            | Target::FastCpuJobs
+            | Target::LoadBoost => None,
         }
     }
 }
@@ -1009,7 +1022,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::SunShadows
             | Target::ColourFilter
             | Target::TreeLodDistance
-            | Target::FastCpuJobs => {}
+            | Target::FastCpuJobs
+            | Target::LoadBoost => {}
         }
     }
 }

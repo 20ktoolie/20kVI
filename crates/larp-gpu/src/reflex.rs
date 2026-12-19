@@ -1402,9 +1402,27 @@ fn pace_now(api: &Api) -> (Option<u64>, bool) {
     (frames.tick_activation(), sleeps)
 }
 
+/// When the run's clock started ([`since_game_tick_ms`]).
+static RUN_START: OnceLock<Instant> = OnceLock::new();
+/// Milliseconds from [`RUN_START`] to the last game tick, plus one (0: none yet).
+static LAST_GAME_TICK: AtomicU64 = AtomicU64::new(0);
+
+fn run_ms() -> u64 {
+    RUN_START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Milliseconds since the title last ran a game tick; `None` before its
+/// first. The title runs none while it loads (the world, a save, a fast
+/// travel), whatever Reflex does.
+pub fn since_game_tick_ms() -> Option<u64> {
+    let last = LAST_GAME_TICK.load(Relaxed);
+    (last != 0).then(|| run_ms().saturating_sub(last - 1))
+}
+
 /// The title's update thread is about to run a game tick: the driver's
 /// sleep, then the simulation of a new frame begins.
 pub fn tick_begin() {
+    LAST_GAME_TICK.store(run_ms() + 1, Relaxed);
     let Some(api) = api() else { return };
     let (activation, sleeps) = match api {
         Backend::Streamline => (frames().tick_activation(), sl_sleep_now()),

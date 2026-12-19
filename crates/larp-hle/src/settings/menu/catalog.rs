@@ -210,6 +210,8 @@ options! {
         "texture_detail" => row("Texture quality",
             "Lower this first if you run out of VRAM. Each step down halves the resolution of streamed textures.")
             .reverse(),
+        "load_boost" => row("Load boost",
+            "Uses more CPU threads to unpack data while the game loads, not while you play. Takes effect after a restart."),
         "fast_cpu_jobs" => row("Fast CPU jobs",
             "Runs four of the game's busiest CPU jobs as faster AVX2 versions (from PengVIn). Takes effect after a restart."),
         "tree_lod_distance" => row("Tree detail distance",
