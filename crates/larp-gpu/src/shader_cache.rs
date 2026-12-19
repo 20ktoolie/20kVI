@@ -605,6 +605,8 @@ static KEEP_DEPTH_OF_FIELD: AtomicBool = AtomicBool::new(true);
 static KEEP_VIGNETTE: AtomicBool = AtomicBool::new(true);
 static KEEP_DARK_EDGES: AtomicBool = AtomicBool::new(true);
 static KEEP_HEAT_HAZE: AtomicBool = AtomicBool::new(true);
+/// Whether the extended sun shadows' tile classifier is patched ([`ask_sun_tiles`]).
+static SUN_TILES: AtomicBool = AtomicBool::new(false);
 
 /// The screen effects left out, as they were asked at the first translation ([`postfx_asked`]).
 static ASKED: OnceLock<Strips> = OnceLock::new();
@@ -637,6 +639,17 @@ pub fn ask_heat_haze(kept: bool) {
     ask(&KEEP_HEAT_HAZE, kept, "heat_haze", |s| s.heat_haze);
 }
 
+/// Patches the sun shadow tile classifier for the extended sun shadows (the `F10` `sun_shadows`
+/// row, `LARP_SUN_SHADOWS`); read once at the first translation, as [`ask_depth_of_field`].
+pub fn ask_sun_tiles(on: bool) {
+    SUN_TILES.store(on, Ordering::Relaxed);
+    if let Some(&asked) = ASKED.get()
+        && asked.sun_tiles != on
+    {
+        tracing::warn!(on, "sun shadows: asked after the first translation, it takes effect at the next start");
+    }
+}
+
 fn ask(keep: &AtomicBool, kept: bool, row: &str, left_out: fn(Strips) -> bool) {
     keep.store(kept, Ordering::Relaxed);
     if let Some(&asked) = ASKED.get()
@@ -657,6 +670,7 @@ fn strips_of(depth_of_field: bool, vignette: bool, dark_edges: bool, heat_haze: 
         gradient: !dark_edges,
         dof: !depth_of_field,
         heat_haze: !heat_haze,
+        sun_tiles: false,
     }
 }
 
@@ -667,12 +681,15 @@ fn strips_of(depth_of_field: bool, vignette: bool, dark_edges: bool, heat_haze: 
 /// keys of their own ([`postfx_key`]).
 pub(crate) fn postfx_asked() -> Strips {
     *ASKED.get_or_init(|| {
-        let asked = strips_of(
-            KEEP_DEPTH_OF_FIELD.load(Ordering::Relaxed),
-            KEEP_VIGNETTE.load(Ordering::Relaxed),
-            KEEP_DARK_EDGES.load(Ordering::Relaxed),
-            KEEP_HEAT_HAZE.load(Ordering::Relaxed),
-        );
+        let asked = Strips {
+            sun_tiles: SUN_TILES.load(Ordering::Relaxed),
+            ..strips_of(
+                KEEP_DEPTH_OF_FIELD.load(Ordering::Relaxed),
+                KEEP_VIGNETTE.load(Ordering::Relaxed),
+                KEEP_DARK_EDGES.load(Ordering::Relaxed),
+                KEEP_HEAT_HAZE.load(Ordering::Relaxed),
+            )
+        };
         if asked.any() {
             tracing::info!(
                 depth_of_field = !asked.dof,
@@ -715,6 +732,7 @@ fn postfx_key(rules: [u8; 32], strips: Strips) -> [u8; 32] {
         u8::from(strips.gradient),
         u8::from(strips.dof),
         u8::from(strips.heat_haze),
+        u8::from(strips.sun_tiles),
     ]);
     *hasher.finalize().as_bytes()
 }
@@ -732,6 +750,9 @@ fn stripped(container: &[u8], id: &'static str, strips: Strips, out: &Result<Hos
             error = %e,
             "screen effects left out: the program does not translate without them"
         ),
+        Ok(_) if strips.sun_tiles => {
+            tracing::info!(hash, entry = id, ?strips, "sun tiles: shadow tile classifier patched for the extended sun shadows")
+        }
         Ok(_) => tracing::debug!(hash, entry = id, ?strips, "screen effects left out of this program"),
     }
 }
@@ -1766,6 +1787,14 @@ mod tests {
     }
 
     #[test]
+    fn the_sun_tile_classifier_gets_a_key_of_its_own() {
+        let none = Strips::default();
+        let tiles = postfx_key([7; 32], Strips { sun_tiles: true, ..none });
+        assert_ne!(tiles, [7; 32]);
+        assert_ne!(tiles, postfx_key([7; 32], Strips { vignette: true, ..none }));
+    }
+
+    #[test]
     fn only_a_stripped_program_gets_a_key_of_its_own() {
         let none = Strips::default();
         // Nothing left out: the key part is the rules' own, as before the strips existed.
@@ -1797,6 +1826,7 @@ mod tests {
                     gradient: true,
                     dof: true,
                     heat_haze: true,
+                    sun_tiles: false,
                 },
             ),
         ];
@@ -1830,7 +1860,8 @@ mod tests {
                 vignette: true,
                 gradient: true,
                 dof: true,
-                heat_haze: true
+                heat_haze: true,
+                sun_tiles: false,
             }
         );
     }
@@ -1979,6 +2010,7 @@ mod tests {
                 gradient: mask & 2 != 0,
                 vignette: mask & 4 != 0,
                 heat_haze: mask & 8 != 0,
+                sun_tiles: false,
             };
             assert_eq!(
                 basis(&s, Some(&t), b"container", Variant::Base, strips),

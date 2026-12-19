@@ -417,8 +417,9 @@ fn ours(def: &Setting, value: Option<f64>) {
             use larp_gpu::overlay::advisor;
             advisor::set_mode(advisor::Mode::from_setting(value));
         }
-        // Read once, before the title runs, by `apps/larp` through [`sun_shadows_high`].
-        Target::SunShadows => {}
+        // The code patch is read once, before the title runs, by `apps/larp` through
+        // [`sun_shadows_high`]; the classifier at the first translation.
+        Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(value.is_some_and(|v| v >= 0.5)),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }

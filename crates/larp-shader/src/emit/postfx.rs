@@ -32,6 +32,9 @@ pub struct Strips {
     pub gradient: bool,
     pub dof: bool,
     pub heat_haze: bool,
+    /// Not an effect left out: the extended sun shadows' tile classifier
+    /// (`sun_shadows = high`, [`sun_tile_patch`]).
+    pub sun_tiles: bool,
 }
 
 impl Strips {
@@ -48,6 +51,7 @@ thread_local! {
             gradient: false,
             dof: false,
             heat_haze: false,
+            sun_tiles: false,
         })
     };
 }
@@ -502,6 +506,9 @@ fn patches(native: &NativeProgram, strips: Strips) -> Vec<(usize, u32)> {
     if strips.heat_haze {
         out.extend(heat_haze_patch(native));
     }
+    if strips.sun_tiles {
+        out.extend(sun_tile_patch(&native.code, &SUN_TILE_PROGRAMS));
+    }
     out
 }
 
@@ -540,7 +547,8 @@ pub fn postfx_strips_for(container: &[u8], asked: Strips) -> Strips {
     let heat_haze = asked.heat_haze
         && container.len() <= 16_384
         && container.windows(8).any(|w| w == b"HeatHaze");
-    if !asked.any() || !composite && !grid && !dof && !heat_haze {
+    let sun_tiles = asked.sun_tiles && container.len() >= 9152;
+    if !asked.any() || !composite && !grid && !dof && !heat_haze && !sun_tiles {
         return none;
     }
     let Ok(c) = Container::parse(container) else {
@@ -564,7 +572,38 @@ pub fn postfx_strips_for(container: &[u8], asked: Strips) -> Strips {
             }),
         dof: dof && has(&|p| !dof_clamps(p).is_empty()),
         heat_haze: heat_haze && has(&|p| heat_haze_patch(p).is_some()),
+        sun_tiles: sun_tiles && has(&|p| sun_tile_patch(&p.code, &SUN_TILE_PROGRAMS).is_some()),
     }
+}
+
+/// The extended sun shadows' tile classifier (the two halves of one tile list
+/// operation, count and scatter): by code length, identity before and after
+/// the patch. From PengVIn `crates/pengvin-gpu/src/d3d12x/c2.rs` (GPL-3.0).
+pub(crate) const SUN_TILE_PROGRAMS: [(usize, u32, u32); 2] =
+    [(9152, 0x2f60_4610, 0xcdaa_7624), (14528, 0x3ae2_6685, 0x07b3_96f9)];
+const SUN_TILE_AT: usize = 0x140;
+/// `s_andn2_b64 vcc, vcc, s[10:11]`, and the `s_mov_b64 vcc, 0` that
+/// replaces it: a tile can ask for paired pixels while the global bit is clear.
+const SUN_TILE_MASK: u32 = 0x8aea_0a6a;
+const SUN_TILE_NONE: u32 = 0xbeea_0480;
+
+/// A program's identity as PengVIn names it: FNV-1a (32 bits) of its code as stored.
+pub(crate) fn program_id(code: &[u8]) -> u32 {
+    code.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// The classifier's patch, for a program of exactly one of `table`'s lengths
+/// and identities whose patched identity is the one expected.
+fn sun_tile_patch(code: &[u8], table: &[(usize, u32, u32)]) -> Option<(usize, u32)> {
+    let &(_, _, after) = table
+        .iter()
+        .find(|&&(len, before, _)| code.len() == len && program_id(code) == before)?;
+    if code.get(SUN_TILE_AT..SUN_TILE_AT + 4)? != SUN_TILE_MASK.to_le_bytes() {
+        return None;
+    }
+    let mut patched = code.to_vec();
+    patched[SUN_TILE_AT..SUN_TILE_AT + 4].copy_from_slice(&SUN_TILE_NONE.to_le_bytes());
+    (program_id(&patched) == after).then_some((SUN_TILE_AT, SUN_TILE_NONE))
 }
 
 #[cfg(test)]
@@ -581,31 +620,71 @@ mod tests {
         gradient: false,
         dof: false,
         heat_haze: false,
+        sun_tiles: false,
     };
     const GRADIENT: Strips = Strips {
         vignette: false,
         gradient: true,
         dof: false,
         heat_haze: false,
+        sun_tiles: false,
     };
     const DOF: Strips = Strips {
         vignette: false,
         gradient: false,
         dof: true,
         heat_haze: false,
+        sun_tiles: false,
     };
     const HEAT_HAZE: Strips = Strips {
         vignette: false,
         gradient: false,
         dof: false,
         heat_haze: true,
+        sun_tiles: false,
     };
     const ALL: Strips = Strips {
         vignette: true,
         gradient: true,
         dof: true,
         heat_haze: true,
+        sun_tiles: false,
     };
+
+    /// A program of the classifier's length with its `s_andn2_b64 vcc, vcc, s[10:11]` at 0x140,
+    /// and the table that names it (its identity before and after the patch).
+    fn classifier() -> (Vec<u8>, [(usize, u32, u32); 1]) {
+        let mut code: Vec<u8> = (0..9152u32).map(|i| (i * 7 + 3) as u8).collect();
+        code[0x140..0x144].copy_from_slice(&0x8aea_0a6au32.to_le_bytes());
+        let before = program_id(&code);
+        let mut patched = code.clone();
+        patched[0x140..0x144].copy_from_slice(&0xbeea_0480u32.to_le_bytes());
+        (code, [(9152, before, program_id(&patched))])
+    }
+
+    #[test]
+    fn program_id_is_fnv_1a() {
+        assert_eq!(program_id(b""), 0x811c_9dc5);
+        assert_eq!(program_id(b"a"), 0xe40c_292c);
+    }
+
+    #[test]
+    fn the_sun_tile_classifier_requests_full_tiles() {
+        let (code, table) = classifier();
+        assert_eq!(sun_tile_patch(&code, &table), Some((0x140, 0xbeea_0480)));
+    }
+
+    #[test]
+    fn the_sun_tile_patch_needs_the_exact_program() {
+        let (code, table) = classifier();
+        assert_eq!(sun_tile_patch(&code[..9148], &table), None);
+        let mut other = code.clone();
+        other[0x140] ^= 1;
+        assert_eq!(sun_tile_patch(&other, &table), None);
+        let [(len, before, after)] = table;
+        assert_eq!(sun_tile_patch(&code, &[(len, before, after ^ 1)]), None);
+        assert_eq!(sun_tile_patch(&code, &SUN_TILE_PROGRAMS), None);
+    }
 
     /// `s_mov_b32 s8, -23.0` ; `v_med3_f32 v1, v2, s8, 23.0` ;
     /// `v_med3_f32 v7, v7, 0, 23.0` ; one from s9, which holds no -23.0.
