@@ -20,6 +20,7 @@ mod run;
 mod shader;
 mod subrender;
 mod shader_manifest;
+mod sun_shadows;
 mod translate;
 mod weather;
 
