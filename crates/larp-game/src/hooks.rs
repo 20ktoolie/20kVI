@@ -472,6 +472,25 @@ pub struct RainHeightRange {
     pub range_at: usize,
 }
 
+/// The sun's cascaded shadows (`apps/larp` `sun_shadows`), ported from
+/// PengVIn `apps/pengvin/src/shadows.rs` (GPL-3.0): the four calls that size
+/// the shadow atlas, and the cascade builder's calls before its fit, at its
+/// fit's depth and at the caster cutoffs' publication.
+#[derive(Debug, Clone, Copy)]
+pub struct SunShadows {
+    /// Both depth textures, their companion allocations and the primary
+    /// scale: `(out [w, h], preset, alternate, slot, aux)`.
+    pub sizing: [CallSite; 4],
+    /// The title's level count for a width (only its target is used).
+    pub levels: CallSite,
+    /// The fit's projection builder, with the light-space boxes by reference.
+    pub depth: CallSite,
+    /// The no-argument resolution getter before the cascades are fitted.
+    pub fit: CallSite,
+    /// The mode predicate after the caster filter parameters are computed.
+    pub publish: CallSite,
+}
+
 /// Fixed instance array and its sole append routine (#2700, @sanleesam #3217).
 #[derive(Debug, Clone, Copy)]
 pub struct InstanceList {
@@ -1295,6 +1314,7 @@ pub struct Hooks {
     pub video_planes: Option<VideoPlanes>,
     pub heap_events: Option<HeapEvents>,
     pub rain_height_range: Option<RainHeightRange>,
+    pub sun_shadows: Option<SunShadows>,
     pub instance_list: Option<InstanceList>,
     pub record_room: Option<RecordRoom>,
     pub speech: Option<Speech>,
@@ -2049,6 +2069,18 @@ const HOOKS: &[Hooks] = &[Hooks {
         ],
         range_at: 0xF50,
     }),
+    sun_shadows: Some(SunShadows {
+        sizing: [
+            CallSite { rva: 0xCC_38E6, bytes: [0xE8, 0xC5, 0x52, 0x02, 0x01] },
+            CallSite { rva: 0xCC_39E2, bytes: [0xE8, 0xC9, 0x51, 0x02, 0x01] },
+            CallSite { rva: 0x5A4_0F85, bytes: [0xE8, 0x26, 0x7C, 0x2A, 0xFC] },
+            CallSite { rva: 0x5AD_0AAE, bytes: [0xE8, 0xFD, 0x80, 0x21, 0xFC] },
+        ],
+        levels: CallSite { rva: 0x1CE_8C0B, bytes: [0xE8, 0x70, 0x6A, 0x5A, 0x01] },
+        depth: CallSite { rva: 0x97_E579, bytes: [0xE8, 0xD2, 0x1B, 0x00, 0x00] },
+        fit: CallSite { rva: 0x97_E023, bytes: [0xE8, 0x98, 0x25, 0x00, 0x00] },
+        publish: CallSite { rva: 0x97_F542, bytes: [0xE8, 0x39, 0x0D, 0xA5, 0x04] },
+    }),
     speech: Some(Speech {
         // push r15, r14, r13 / push r15, r14, r12 / push r14, rsi, rdi, rbp, rbx.
         line_play: Function { rva: 0x1AA_9BB0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
@@ -2411,6 +2443,18 @@ mod tests {
         }
         assert_eq!(copy.query_read.rva, 0x149_1356);
         assert!(hooks(&retail().blake3[..63]).and_then(|h| h.copy_back).is_none());
+    }
+
+    #[test]
+    fn sun_shadow_sites_call_the_pengvin_targets() {
+        let s = hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .and_then(|h| h.sun_shadows)
+            .unwrap();
+        assert!(s.sizing.iter().all(|c| c.target() == 0x1CE_8BB0));
+        assert_eq!(s.levels.target(), 0x328_F680);
+        assert_eq!(s.depth.target(), 0x98_0150);
+        assert_eq!(s.fit.target(), 0x98_05C0);
+        assert_eq!(s.publish.target(), 0x53D_0280);
     }
 
     #[test]

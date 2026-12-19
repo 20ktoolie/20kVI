@@ -66,6 +66,14 @@ pub struct CallSite {
     pub bytes: [u8; 5],
 }
 
+impl CallSite {
+    /// The offset in the image of the function the call goes to.
+    pub fn target(&self) -> usize {
+        let displacement = i32::from_le_bytes([self.bytes[1], self.bytes[2], self.bytes[3], self.bytes[4]]);
+        (self.rva + 5).wrapping_add_signed(displacement as isize)
+    }
+}
+
 /// A CPU sampler view's fill: the view (its address: +8 the texels'
 /// address, +16 width | height << 32, +24 the layout object), where the fill
 /// finds its texture, and which of `g_tex_cpu_view_layouts_q` it gives the
