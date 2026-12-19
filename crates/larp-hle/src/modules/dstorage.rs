@@ -312,6 +312,9 @@ struct File {
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
+    /// The read-ahead's mapping of the file, made at its first hint.
+    #[cfg(windows)]
+    mapping: OnceLock<Option<super::readahead::Mapping>>,
 }
 
 impl File {
@@ -326,6 +329,8 @@ impl File {
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
             id,
+            #[cfg(windows)]
+            mapping: OnceLock::new(),
         }
     }
 
@@ -648,6 +653,11 @@ impl Ahead {
         super::readahead::offer(Box::new(move || {
             // SAFETY: our reference keeps the file object alive until `self` drops.
             let entry = &unsafe { &*self.file }.state;
+            #[cfg(windows)]
+            if let Some(mapping) = entry.mapping.get_or_init(|| super::readahead::Mapping::of(&entry.file)) {
+                mapping.prefetch(self.offset, self.len);
+            }
+            #[cfg(not(windows))]
             super::readahead::prefetch(&entry.file, self.offset, self.len);
             drop(self);
         }));

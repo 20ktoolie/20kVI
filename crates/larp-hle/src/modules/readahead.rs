@@ -45,48 +45,72 @@ pub(crate) fn view(offset: u64, len: u64, granularity: u64) -> (u64, usize, usiz
     (start, inner + len as usize, inner)
 }
 
-/// Asks `len` bytes of `file` at `offset` into the system file cache;
-/// whether Windows took the request. The range must lie within the file.
+/// A read-only mapping of a whole file, kept for the file's lifetime so each
+/// hint costs only a view (`dstorage` `File::mapping`).
 #[cfg(windows)]
-pub(crate) fn prefetch(file: &std::fs::File, offset: u64, len: u64) -> bool {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Memory::{
-        CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY, PrefetchVirtualMemory, UnmapViewOfFile,
-        WIN32_MEMORY_RANGE_ENTRY,
-    };
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
-    static GRANULARITY: OnceLock<u64> = OnceLock::new();
-    let granularity = *GRANULARITY.get_or_init(|| {
-        let mut info = windows_sys::Win32::System::SystemInformation::SYSTEM_INFO::default();
-        // SAFETY: fills the struct.
-        unsafe { windows_sys::Win32::System::SystemInformation::GetSystemInfo(&mut info) };
-        u64::from(info.dwAllocationGranularity).max(4096)
-    });
-    let (start, view_len, inner) = view(offset, len, granularity);
-    // SAFETY: a mapping and a view of a file we hold open, both closed here;
-    // the view lies within the file (the caller), the range within the view.
-    unsafe {
-        let mapping = CreateFileMappingW(file.as_raw_handle(), std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null());
-        if mapping.is_null() {
-            return false;
-        }
-        let at = MapViewOfFile(mapping, FILE_MAP_READ, (start >> 32) as u32, start as u32, view_len);
-        let taken = !at.Value.is_null() && {
+pub(crate) struct Mapping(windows_sys::Win32::Foundation::HANDLE);
+
+// SAFETY: a section handle may be used from any thread.
+#[cfg(windows)]
+unsafe impl Send for Mapping {}
+#[cfg(windows)]
+unsafe impl Sync for Mapping {}
+
+#[cfg(windows)]
+impl Mapping {
+    /// A mapping of `file`, or `None` when Windows refuses one (an empty
+    /// file, a handle of one of our virtual drives).
+    pub(crate) fn of(file: &std::fs::File) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Memory::{CreateFileMappingW, PAGE_READONLY};
+        // SAFETY: a file handle we hold open; the mapping is closed on drop.
+        let mapping =
+            unsafe { CreateFileMappingW(file.as_raw_handle(), std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+        (!mapping.is_null()).then_some(Self(mapping))
+    }
+
+    /// Asks `len` bytes at `offset` into the system file cache; whether
+    /// Windows took the request. The range must lie within the file.
+    pub(crate) fn prefetch(&self, offset: u64, len: u64) -> bool {
+        use windows_sys::Win32::System::Memory::{
+            FILE_MAP_READ, MapViewOfFile, PrefetchVirtualMemory, UnmapViewOfFile, WIN32_MEMORY_RANGE_ENTRY,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        static GRANULARITY: OnceLock<u64> = OnceLock::new();
+        let granularity = *GRANULARITY.get_or_init(|| {
+            let mut info = windows_sys::Win32::System::SystemInformation::SYSTEM_INFO::default();
+            // SAFETY: fills the struct.
+            unsafe { windows_sys::Win32::System::SystemInformation::GetSystemInfo(&mut info) };
+            u64::from(info.dwAllocationGranularity).max(4096)
+        });
+        let (start, view_len, inner) = view(offset, len, granularity);
+        // SAFETY: a view of our mapping, unmapped here; the view lies within
+        // the file (the caller), the range within the view.
+        unsafe {
+            let at = MapViewOfFile(self.0, FILE_MAP_READ, (start >> 32) as u32, start as u32, view_len);
+            if at.Value.is_null() {
+                return false;
+            }
             let entry = WIN32_MEMORY_RANGE_ENTRY {
                 VirtualAddress: at.Value.cast::<u8>().add(inner).cast(),
                 NumberOfBytes: len as usize,
             };
-            PrefetchVirtualMemory(GetCurrentProcess(), 1, &entry, 0) != 0
-        };
-        if !at.Value.is_null() {
+            let taken = PrefetchVirtualMemory(GetCurrentProcess(), 1, &entry, 0) != 0;
             UnmapViewOfFile(at);
+            taken
         }
-        CloseHandle(mapping);
-        taken
     }
 }
 
+#[cfg(windows)]
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: the handle `of` made.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+/// Elsewhere the read-ahead does nothing.
 #[cfg(not(windows))]
 pub(crate) fn prefetch(_: &std::fs::File, _: u64, _: u64) -> bool {
     false
@@ -192,7 +216,24 @@ mod tests {
         f.write_all(&vec![0x5a; 3 << 20]).unwrap();
         drop(f);
         let file = std::fs::File::open(&path).unwrap();
-        assert!(prefetch(&file, (1 << 20) + 123, 1 << 20));
+        assert!(Mapping::of(&file).expect("a mapping").prefetch((1 << 20) + 123, 1 << 20));
+        drop(file);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn one_mapping_serves_every_prefetch_of_its_file() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("larp-readahead-map-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("source.bin");
+        std::fs::File::create(&path).unwrap().write_all(&vec![0xa5; 2 << 20]).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        let mapping = Mapping::of(&file).expect("a mapping of a real file");
+        assert!(mapping.prefetch(0, 65536));
+        assert!(mapping.prefetch((1 << 20) + 4096, (1 << 20) - 4096), "up to the file's end");
+        drop(mapping);
         drop(file);
         std::fs::remove_dir_all(&dir).unwrap();
     }
