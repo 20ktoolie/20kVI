@@ -41,6 +41,24 @@ Fehlt die Zeile, liest der Runner die Kamera nicht. Das passiert, wenn kein Upsc
 - Ich gehe davon aus, dass die Entfernungen des Spiels in Metern sind. Wirkt der Vorlauf zu schwach oder zu stark, nimm eine andere Stufe.
 - Die Kamera wird auf dem Thread gelesen, der den Upscaler auswählt. Läuft das dort nicht einmal pro Frame, ist die Geschwindigkeit ungenau.
 
+## Streaming reach: früher anfordern, auch im Stand
+
+Der Lookahead hilft nur in Bewegung. Laden Texturen auch beim Gehen, Stehen oder langsamen Fahren zu spät, fordert das Spiel sie zu spät an: Seine Streaming-Aufträge laufen auf denselben Threads wie die übrige Spiellogik, und die sind bei voller CPU im Rückstand.
+
+**Streaming reach** teilt jede Entfernung, nach der das Spiel die Detailstufe wählt, durch den eingestellten Faktor:
+
+- Bei `2x` bekommt eine Textur in 100 m die Stufe, die sie sonst in 50 m bekäme. Feine Stufen werden also doppelt so weit draußen angefordert.
+- Bis du nah dran bist, ist mehr Zeit zum Laden, egal wie schnell du bist und aus welcher Richtung du kommst.
+- Mit dem Lookahead zusammen wird erst der Vorlauf abgezogen, dann geteilt.
+
+**Kosten:** mehr VRAM, mehr Lese- und Entpackarbeit. Wird der Grafikspeicher knapp, nimmt VODKAs Drosselung wie bisher Details zurück, zuerst in der Ferne.
+
+- Im Spiel: **F10 → Graphics → Detail → Streaming reach**, mit `1x` (aus), `1.5x` oder `2x`. Wirkt sofort, ohne Neustart.
+- Vor dem Start: `LARP_STREAM_REACH=1.5` setzen.
+- Im Log steht beim Umstellen `streaming reach factor=1.5`.
+
+**Testen:** An einer Stelle mit vielen Gebäuden stehen bleiben und langsam drehen, dann langsam durch die Stadt fahren. Einmal mit `1x`, einmal mit `1.5x`. Im F9-Overlay den Grafikspeicher vergleichen: Steigt der Druck auf Stufe 3 oder 4, ist `2x` zu viel.
+
 ## Cache-Auswirkung
 
 Keine. Shader und Caches bleiben unverändert.

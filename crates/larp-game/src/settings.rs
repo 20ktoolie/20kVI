@@ -113,6 +113,9 @@ pub enum Target {
     /// The streaming lookahead (`larp_gpu::lookahead`): seconds ahead the
     /// camera's way streamed textures are asked for; 0 off.
     StreamLookahead,
+    /// The streaming reach (`larp_gpu::lookahead`): how many times further
+    /// out streamed textures are asked for their finer levels; 1 the title's.
+    StreamReach,
     /// AVX2 versions of four hot job functions (`apps/larp` `native_jobs`):
     /// 0 the title's, 1 ours.
     FastCpuJobs,
@@ -167,6 +170,7 @@ impl Target {
             Target::ColourFilter => Some("off"),
             Target::TreeLodDistance => Some("1"),
             Target::StreamLookahead => Some("off"),
+            Target::StreamReach => Some("1x"),
             Target::FastCpuJobs => Some("off"),
             Target::LoadBoost => Some("off"),
             Target::UnderwaterGlass => Some("off"),
@@ -214,6 +218,7 @@ impl Target {
             | Target::ColourFilter
             | Target::TreeLodDistance
             | Target::StreamLookahead
+            | Target::StreamReach
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
@@ -914,6 +919,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_STREAM_LOOKAHEAD"),
     },
     Setting {
+        key: "stream_reach",
+        page: Page::Picture,
+        label: "Streaming reach",
+        about: "Experimental. Streamed textures are asked for their finer detail this many times further out, also standing or walking, so they are sharp before you get close even when the game asks late on a busy CPU. Costs VRAM; when it runs short the usual thinning takes detail back.",
+        target: Target::StreamReach,
+        choices: &[c("1x", 1.0), c("1.5x", 1.5), c("2x", 2.0)],
+        when: When::Now,
+        env: Some("LARP_STREAM_REACH"),
+    },
+    Setting {
         key: "tree_lod_distance",
         page: Page::Picture,
         label: "Tree detail distance",
@@ -1524,6 +1539,18 @@ mod tests {
         assert!(!s.target.in_block());
         assert!(matches!(s.when, When::Now));
         assert_eq!(s.env, Some("LARP_STREAM_LOOKAHEAD"));
+    }
+
+    #[test]
+    fn stream_reach_is_a_live_layer_option_defaulting_to_the_titles_own() {
+        let s = SETTINGS.iter().find(|s| s.key == "stream_reach").expect("stream_reach");
+        assert_eq!(s.target, Target::StreamReach);
+        assert_eq!(s.page, Page::Picture);
+        assert_eq!(s.choices.iter().map(|c| c.value).collect::<Vec<_>>(), [1.0, 1.5, 2.0]);
+        assert_eq!(s.target.layer_default(), Some("1x"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Now));
+        assert_eq!(s.env, Some("LARP_STREAM_REACH"));
     }
 
     #[test]

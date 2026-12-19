@@ -38,6 +38,7 @@ Falls der Launcher `%LOCALAPPDATA%` nicht auflöst (DLSS fehlt dann im F10-Menü
 | --- | --- | --- |
 | `LARP_READ_AHEAD=on` | Liest die nächsten DirectStorage-Daten in den Windows-Cache vor | Graphics → Detail |
 | `LARP_STREAM_LOOKAHEAD=1.5` | Lädt Texturen dort, wo du in 1,5 s sein wirst | Graphics → Detail |
+| `LARP_STREAM_REACH=1.5` | Fordert feine Texturstufen auf 1,5-facher Entfernung an, auch im Stand | Graphics → Detail |
 | `LARP_LOAD_BOOST=on` | Mehr Lade-Worker, solange das Spiel lädt | Graphics → Detail |
 | `LARP_FAST_CPU_JOBS=1` | AVX2-Versionen von vier Job-Funktionen des Spiels | Graphics → Detail |
 | `LARP_UNDERWATER_GLASS=on` | Glas unter Wasser zeigt die Szene statt Schwarz | Graphics → Effects |

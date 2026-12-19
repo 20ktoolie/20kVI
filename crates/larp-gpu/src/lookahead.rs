@@ -15,6 +15,13 @@
 //! Standing or walking, or with the option off, nothing changes. Textures
 //! behind the camera are asked for finer levels too, for as long as it
 //! moves; the streaming pressure still thins them (`crate::cardmem`).
+//!
+//! The streaming reach (`stream_reach`) works without motion: every
+//! distance is divided by it ([`reached_d2`]), so at 2x a texture is asked
+//! for the level the title gives it at half the distance, twice as far out.
+//! When the title asks late (its streaming jobs run behind on a busy CPU),
+//! the finer levels are then already on their way while the texture is
+//! still that much further off, standing, walking or turning a corner.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -39,6 +46,10 @@ static ASKED: AtomicU32 = AtomicU32::new(0);
 static AHEAD: AtomicU32 = AtomicU32::new(0);
 /// Camera samples taken, for the log.
 static SAMPLES: AtomicU64 = AtomicU64::new(0);
+/// The most streaming reach the option gives.
+pub const MOST_REACH: f32 = 2.0;
+/// The streaming reach (f32 bits): 1 the title's own.
+static REACH: AtomicU32 = AtomicU32::new(0x3f80_0000);
 static SPEED: Mutex<Speed> = Mutex::new(Speed { last: None, speed: 0.0 });
 
 /// The option: how many seconds ahead textures are asked for; 0 off.
@@ -81,6 +92,29 @@ pub fn ahead_now() -> f32 {
         return 0.0;
     }
     f32::from_bits(AHEAD.load(Relaxed))
+}
+
+/// The option: how many times further out streamed textures are asked for
+/// their finer levels (1 the title's own, at most [`MOST_REACH`]).
+pub fn set_reach(factor: f32) {
+    let factor = if factor.is_finite() { factor.clamp(1.0, MOST_REACH) } else { 1.0 };
+    if REACH.swap(factor.to_bits(), Relaxed) != factor.to_bits() {
+        tracing::info!(factor, "streaming reach");
+    }
+}
+
+/// The streaming reach now: read at every band the title picks.
+pub fn reach_now() -> f32 {
+    f32::from_bits(REACH.load(Relaxed))
+}
+
+/// The squared distance `d2` as it reads with `reach`: divided by its
+/// square. Unchanged (bit for bit) at 1, and for anything not above 1.
+pub fn reached_d2(d2: f32, reach: f32) -> f32 {
+    if !(reach > 1.0) || !reach.is_finite() {
+        return d2;
+    }
+    d2 / (reach * reach)
 }
 
 /// The camera samples taken since the start.
@@ -201,6 +235,28 @@ mod tests {
         assert!(s.speed > 0.0);
         // Two seconds without a frame: a load or a pause.
         assert_eq!(s.step([1002.0, 0.0, 0.0], 2100), 0.0);
+    }
+
+    #[test]
+    fn the_reach_divides_the_distance_and_one_leaves_it_bit_for_bit() {
+        assert_eq!(reached_d2(2500.0, 1.0).to_bits(), 2500.0f32.to_bits());
+        assert_eq!(reached_d2(100.0 * 100.0, 2.0), 50.0 * 50.0);
+        assert_eq!(reached_d2(90.0 * 90.0, 1.5), 60.0 * 60.0);
+        // Nothing below one, and nothing odd from a bad factor.
+        assert_eq!(reached_d2(2500.0, 0.5).to_bits(), 2500.0f32.to_bits());
+        assert_eq!(reached_d2(2500.0, f32::NAN).to_bits(), 2500.0f32.to_bits());
+    }
+
+    #[test]
+    fn the_reach_option_is_kept_between_one_and_the_most() {
+        set_reach(2.0);
+        assert_eq!(reach_now(), 2.0);
+        set_reach(50.0);
+        assert_eq!(reach_now(), MOST_REACH);
+        set_reach(f32::NAN);
+        assert_eq!(reach_now(), 1.0);
+        set_reach(1.0);
+        assert_eq!(reach_now(), 1.0);
     }
 
     #[test]

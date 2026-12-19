@@ -16,6 +16,7 @@ Alles unten ist nach Reihenfolge sortiert. Was **Spieltest** braucht, kannst nur
 | Fast CPU jobs (4 AVX2-Funktionen) | `fast_cpu_jobs` | nein |
 | Load boost | `load_boost` | nein |
 | Streaming lookahead | `stream_lookahead` | nein |
+| Streaming reach | `stream_reach` | nein |
 | Glas unter Wasser | `underwater_glass` | nein |
 | Sichtweite bis 300 % | `draw_scale` | nein |
 | Read-ahead (Linux `fadvise` → Windows) | `read_ahead` | nein |
@@ -62,6 +63,7 @@ Neun Features sind gebaut, keins ist im Spiel bestätigt. Bevor neue dazukommen,
 | `fast_cpu_jobs = on` | `fast CPU jobs  index_lookup, sphere_select, …` |
 | `underwater_glass = on` | `glass under water it keeps the scene copy …` |
 | `stream_lookahead` | `streaming lookahead: the camera is followed` |
+| `stream_reach` > 1x | `streaming reach factor=…` |
 | `load_boost = on` | dstorage-Startzeile mit `load=` |
 | `read_ahead = on` | keine eigene Zeile, nur die Wirkung (siehe 0.3) |
 

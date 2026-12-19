@@ -2435,7 +2435,7 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
         // reads them.
         unsafe { std::slice::from_raw_parts(thresholds, n as usize) }
     };
-    let band = band_for(d2, thresholds, scale, larp_gpu::lookahead::ahead_now());
+    let band = band_for(d2, thresholds, scale, larp_gpu::lookahead::ahead_now(), larp_gpu::lookahead::reach_now());
     // The player's texture detail, or the streaming pressure's thinning by
     // distance where that asks for more (`larp_hle::cardmem::band_drop`).
     band.saturating_sub(larp_hle::cardmem::band_drop(band))
@@ -2443,9 +2443,11 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
 
 /// The title's band rule for a texture at squared distance `d2`, as it is
 /// once the camera has gone `ahead` metres nearer
-/// (`larp_gpu::lookahead`, 0 for the title's own): 3 the finest.
-fn band_for(d2: f32, thresholds: &[f32], scale: f32, ahead: f32) -> u32 {
-    let x = larp_gpu::lookahead::predicted_d2(d2, ahead) * scale;
+/// (`larp_gpu::lookahead`, 0 for the title's own) and with every distance
+/// divided by `reach` (1 for the title's own): 3 the finest.
+fn band_for(d2: f32, thresholds: &[f32], scale: f32, ahead: f32, reach: f32) -> u32 {
+    use larp_gpu::lookahead::{predicted_d2, reached_d2};
+    let x = reached_d2(predicted_d2(d2, ahead), reach) * scale;
     let i = thresholds.iter().position(|&t| t > x).unwrap_or(thresholds.len());
     3u32.saturating_sub(i as u32)
 }
@@ -3704,21 +3706,35 @@ mod stream_band_tests {
 
     #[test]
     fn with_nothing_ahead_the_band_is_the_titles() {
-        assert_eq!(band_for(30.0 * 30.0, &T, 1.0, 0.0), 3);
-        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 0.0), 2);
-        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 0.0), 1);
-        assert_eq!(band_for(300.0 * 300.0, &T, 1.0, 0.0), 0);
-        assert_eq!(band_for(1.0, &[], 1.0, 0.0), 3);
+        assert_eq!(band_for(30.0 * 30.0, &T, 1.0, 0.0, 1.0), 3);
+        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 0.0, 1.0), 2);
+        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 0.0, 1.0), 1);
+        assert_eq!(band_for(300.0 * 300.0, &T, 1.0, 0.0, 1.0), 0);
+        assert_eq!(band_for(1.0, &[], 1.0, 0.0, 1.0), 3);
     }
 
     #[test]
     fn the_way_ahead_asks_for_the_finer_band_earlier() {
         // 150 m with 75 m ahead is asked for as at 75 m.
-        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 75.0), 2);
+        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 75.0, 1.0), 2);
         // 80 m with 40 m ahead: the finest band already.
-        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 40.0), 3);
+        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 40.0, 1.0), 3);
         // The title's own scale still applies after the prediction.
-        assert_eq!(band_for(150.0 * 150.0, &T, 4.0, 75.0), 1);
+        assert_eq!(band_for(150.0 * 150.0, &T, 4.0, 75.0, 1.0), 1);
+    }
+
+    #[test]
+    fn the_reach_asks_for_the_finer_band_further_out_even_standing() {
+        // Twice the reach: 80 m is asked for as at 40 m, 150 m as at 75 m.
+        assert_eq!(band_for(80.0 * 80.0, &T, 1.0, 0.0, 2.0), 3);
+        assert_eq!(band_for(150.0 * 150.0, &T, 1.0, 0.0, 2.0), 2);
+        assert_eq!(band_for(300.0 * 300.0, &T, 1.0, 0.0, 2.0), 1);
+        // 1.5 times: 140 m reads as 93 m, inside the 100 m threshold.
+        assert_eq!(band_for(140.0 * 140.0, &T, 1.0, 0.0, 1.5), 2);
+        assert_eq!(band_for(140.0 * 140.0, &T, 1.0, 0.0, 1.0), 1);
+        // With the way ahead: 300 m less 75 m, at twice the reach, as at 112.5 m.
+        assert_eq!(band_for(300.0 * 300.0, &T, 1.0, 75.0, 2.0), 1);
+        assert_eq!(band_for(250.0 * 250.0, &T, 1.0, 75.0, 2.0), 2);
     }
 }
 

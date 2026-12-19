@@ -338,6 +338,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::DrawScale => parse_draw_scale_env(&text),
         Target::TreeLodDistance => s.choices.iter().find(|c| c.text == text.trim()).map(|c| c.value),
         Target::StreamLookahead => parse_lookahead_env(&text),
+        Target::StreamReach => parse_reach_env(&text),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => match s.key {
             "panel_position" => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
@@ -441,6 +442,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         // Read once, before the title runs, through [`underwater_glass`].
         Target::UnderwaterGlass => {}
         Target::StreamLookahead => larp_gpu::lookahead::ask(value.unwrap_or(0.0) as f32),
+        Target::StreamReach => larp_gpu::lookahead::set_reach(value.unwrap_or(1.0) as f32),
         Target::TreeLodDistance => TREE_LOD_DISTANCE.store((value.unwrap_or(1.0) as f32).to_bits(), Ordering::Relaxed),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
@@ -492,6 +494,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::ColourFilter
         | Target::TreeLodDistance
         | Target::StreamLookahead
+        | Target::StreamReach
         | Target::FastCpuJobs
         | Target::LoadBoost
         | Target::UnderwaterGlass
@@ -768,6 +771,16 @@ fn parse_lookahead_env(text: &str) -> Option<f64> {
     t.parse::<f64>().ok().filter(|v| [1.0, 1.5, 2.0].contains(v))
 }
 
+/// `LARP_STREAM_REACH`: `off` (1x), or a factor (`1.5` or `1.5x`) among
+/// the option's choices.
+fn parse_reach_env(text: &str) -> Option<f64> {
+    let t = text.trim().trim_end_matches(['x', 'X']).trim();
+    if t.eq_ignore_ascii_case("off") {
+        return Some(1.0);
+    }
+    t.parse::<f64>().ok().filter(|v| [1.0, 1.5, 2.0].contains(v))
+}
+
 /// The tree LOD distance asked for, live (`tree_lod_distance`; 1 the
 /// title's own): for `apps/larp`'s hooks, read on every call.
 static TREE_LOD_DISTANCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
@@ -1034,6 +1047,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::ColourFilter
             | Target::TreeLodDistance
             | Target::StreamLookahead
+            | Target::StreamReach
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
@@ -1088,6 +1102,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::ColourFilter
             | Target::TreeLodDistance
             | Target::StreamLookahead
+            | Target::StreamReach
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
@@ -1772,6 +1787,17 @@ mod lookahead_env_tests {
         assert_eq!(super::parse_lookahead_env(" 2s "), Some(2.0));
         assert_eq!(super::parse_lookahead_env("3"), None);
         assert_eq!(super::parse_lookahead_env("fast"), None);
+    }
+
+    #[test]
+    fn the_reach_is_read_as_off_or_a_factor_among_the_choices() {
+        assert_eq!(super::parse_reach_env("off"), Some(1.0));
+        assert_eq!(super::parse_reach_env("1"), Some(1.0));
+        assert_eq!(super::parse_reach_env("1.5"), Some(1.5));
+        assert_eq!(super::parse_reach_env("1.5x"), Some(1.5));
+        assert_eq!(super::parse_reach_env(" 2X "), Some(2.0));
+        assert_eq!(super::parse_reach_env("3"), None);
+        assert_eq!(super::parse_reach_env("far"), None);
     }
 }
 
