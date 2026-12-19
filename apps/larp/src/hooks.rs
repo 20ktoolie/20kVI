@@ -2841,6 +2841,33 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
     }
 }
 
+/// The extended sun shadows (`sun_shadows = high`, `crate::sun_shadows`) in
+/// the image at `base`, if they are asked for and it is a build we have the
+/// sites for: every site is compared before any is changed. Call before the
+/// title runs.
+pub fn sun_shadows(blake3_hex: &str, base: usize) {
+    if !larp_hle::settings::sun_shadows_high() {
+        return;
+    }
+    const WITHOUT: &str = "the title's own sun shadows are kept";
+    let Some(s) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.sun_shadows.as_ref()) else {
+        tracing::warn!("hook: none for this build (sun shadows): {WITHOUT}");
+        return;
+    };
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`; reads of its code.
+    let read = |rva: usize| unsafe { *((base + rva) as *const [u8; 5]) };
+    if let Err(rva) = crate::sun_shadows::verify_all(read, s) {
+        tracing::warn!("hook: sun shadows: title+{rva:#x} is not the code the table names: {WITHOUT}");
+        return;
+    }
+    // SAFETY: the image the table is for, every site compared above, and no title code runs yet.
+    if let Err(e) = unsafe { crate::sun_shadows::place(base, s) } {
+        panic!("sun shadows: a call not changed after it was compared: {e}; the shadow sites would disagree");
+    }
+    tracing::info!("sun shadows: high (4096 atlas, C1/C2 fit)");
+    println!("sun shadows    high (4096 atlas, C1/C2 fit)");
+}
+
 /// Detours the title's settings apply and its settings manager's update
 /// in the image at `base`, if it is a build we have them for: the layer's
 /// settings (the settings file and the menu, `larp_hle::settings`,

@@ -2,7 +2,13 @@
 //! tile and further-reaching near cascades C1 and C2, with the caster
 //! cutoffs compensated. Ported from PengVIn `apps/pengvin/src/shadows.rs`
 //! (GPL-3.0); the hook sites are `larp_game::hooks::SunShadows`.
-#![allow(dead_code)]
+//!
+//! The shims below forward to the title's own functions first, and change
+//! nothing until [`place`] has redirected every site (`AVAILABLE`).
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use larp_game::hooks::SunShadows;
+use larp_loader::{DetourError, call_site};
 
 /// The atlas tile's side with extended sun shadows (the title's Series X
 /// tile is 2048).
@@ -122,9 +128,193 @@ pub(crate) unsafe fn adjust(record: *mut u8, selector: *mut i32, fit: Fit) {
     }
 }
 
+/// Checks every site's five bytes (`read` gives the image's bytes at an
+/// offset) before any is changed: the first offset that differs.
+pub(crate) fn verify_all(read: impl Fn(usize) -> [u8; 5], s: &SunShadows) -> Result<(), usize> {
+    s.sizing
+        .iter()
+        .chain([&s.levels, &s.depth, &s.fit, &s.publish])
+        .find(|c| read(c.rva) != c.bytes)
+        .map_or(Ok(()), |c| Err(c.rva))
+}
+
+static AVAILABLE: AtomicBool = AtomicBool::new(false);
+/// The title functions the shims forward to (absolute addresses).
+static RESOLUTION: AtomicUsize = AtomicUsize::new(0);
+static DISABLED: AtomicUsize = AtomicUsize::new(0);
+static SIZE: AtomicUsize = AtomicUsize::new(0);
+static LEVELS: AtomicUsize = AtomicUsize::new(0);
+static DEPTH: AtomicUsize = AtomicUsize::new(0);
+/// This frame's fit: C1/C2 enlarged, C3 enlarged (long shadows, stage B:
+/// never set here).
+static FIT_ACTIVE: AtomicBool = AtomicBool::new(false);
+static DEEP: AtomicBool = AtomicBool::new(false);
+/// C3's light depth stretch with long shadows (stage B; read by
+/// [`before_depth`] only while `DEEP`).
+static DEPTH_FACTOR: f32 = 6.;
+
+type Size = unsafe extern "win64" fn(*mut [u32; 2], u32, u32, u8, *mut u32);
+type Levels = unsafe extern "win64" fn(u32) -> u32;
+type Resolution = extern "win64" fn() -> u32;
+type Disabled = extern "win64" fn(u32) -> u8;
+
+// Only the four mapped callers share the verified 2:1 Series X sizing policy.
+// The title's helper initializes both outputs before they are inspected.
+unsafe extern "win64" fn size(out: *mut [u32; 2], preset: u32, alternate: u32, slot: u8, aux: *mut u32) {
+    // SAFETY: all four mapped call sites use this verified signature.
+    unsafe {
+        let original = std::mem::transmute::<usize, Size>(SIZE.load(Ordering::Acquire));
+        original(out, preset, alternate, slot, aux);
+        if !AVAILABLE.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(enlarged) = sized(*out, preset, alternate, slot) else {
+            return;
+        };
+        if !aux.is_null() {
+            // The primary keeps its fixed 7; the secondary uses the title's own width helper.
+            if slot == 1 {
+                let levels = std::mem::transmute::<usize, Levels>(LEVELS.load(Ordering::Acquire));
+                *aux = levels(WIDTH);
+            }
+            tracing::info!(slot, width = WIDTH, height = WIDTH * 4, auxiliary = *aux, "sun shadow atlas requested");
+        }
+        *out = enlarged;
+    }
+}
+
+// The fit's inputs are world-space boxes: the horizontal view direction comes
+// from this builder's preceding box, independent of world position and yaw.
+thread_local! {
+    static PREVIOUS: std::cell::Cell<Option<[f32; 2]>> = const { std::cell::Cell::new(None) };
+}
+
+extern "win64" fn fit_middle(lo: &mut [f32; 4], hi: &mut [f32; 4], index: usize, sphere: &mut [f32; 4]) {
+    if index == 1 {
+        PREVIOUS.set(Some(centre(lo, hi)));
+        return;
+    }
+    let Some(previous) = PREVIOUS.take() else {
+        return;
+    };
+    trim_bounds(lo, hi, previous, sphere);
+}
+
+// Keeps every original argument, the stack ones too; the ninth is the address
+// of the fit's broadcast half-depth, of which only lane zero feeds the fit.
+// Verbatim from PengVIn (same image): at +97e579 the two by-reference inputs
+// are distinct local float4s. Observes C1, adjusts C2 only, keeps the integer
+// arguments, reserves Win64 home space and keeps 16-byte call alignment.
+#[unsafe(naked)]
+unsafe extern "win64" fn before_depth() {
+    core::arch::naked_asm!(
+        "cmp r12, 1", "jne 4f", "cmp r13, 4", "jne 2f", "jmp 5f",
+        "4:", "cmp r12, 2", "jne 3f", "cmp r13, 8", "jne 2f", "5:",
+        "cmp byte ptr [rip + {fit_active}], 0", "je 2f",
+        "lea r10, [rsp + 0x3c8]", "cmp r8, r10", "jne 2f",
+        "lea r10, [rsp + 0x3b8]", "cmp r9, r10", "jne 2f",
+        "push rcx", "push rdx", "push r8", "push r9",
+        // The fit sphere lives at the caller's RSP+0x290: count the return
+        // address and the four saved registers. +0x97e657 reads it after the fit.
+        "mov rcx, r8", "mov rdx, r9", "mov r8, r12", "lea r9, [rsp + 0x2b8]",
+        "sub rsp, 40", "call {middle}",
+        "add rsp, 40", "pop r9", "pop r8", "pop rdx", "pop rcx", "jmp 2f",
+        "3:", "cmp r12, 3", "jne 2f", "cmp r13, 12", "jne 2f",
+        "cmp byte ptr [rip + {active}], 0", "je 2f",
+        "lea r10, [rsp + 0x388]", "cmp [rsp + 0x48], r10", "jne 2f",
+        "vmovss xmm4, dword ptr [r10]",
+        "vmulss xmm4, xmm4, dword ptr [rip + {factor}]",
+        "vmovss dword ptr [r10], xmm4",
+        "2:", "jmp qword ptr [rip + {next}]",
+        middle = sym fit_middle, fit_active = sym FIT_ACTIVE, active = sym DEEP, factor = sym DEPTH_FACTOR,
+        next = sym DEPTH
+    );
+}
+
+// Tail jumps keep the title's return address and Win64 home space; the +8 in
+// each stack offset is the call's return address.
+#[unsafe(naked)]
+unsafe extern "win64" fn before_fit() -> u32 {
+    core::arch::naked_asm!("lea rcx, [rsp + 0x188]", "jmp {}", sym fit);
+}
+
+unsafe extern "win64" fn fit(planes: *mut [[f32; 4]; 4]) -> u32 {
+    // SAFETY: `place` publishes the verified no-argument getter first.
+    let original = unsafe { std::mem::transmute::<usize, Resolution>(RESOLUTION.load(Ordering::Acquire)) };
+    let result = original();
+    // SAFETY: the frame's +180 through +1bf hold the four far split planes.
+    let planes = unsafe { &mut *planes };
+    // Only once the title's atlas really is the enlarged one.
+    let applied = if AVAILABLE.load(Ordering::Acquire) && result == WIDTH {
+        fit_planes(planes, true)
+    } else {
+        Fit::default()
+    };
+    FIT_ACTIVE.store(applied.middle, Ordering::Release);
+    DEEP.store(applied.outer, Ordering::Release);
+    result
+}
+
+#[unsafe(naked)]
+unsafe extern "win64" fn before_publish(_mode: u32) -> u8 {
+    core::arch::naked_asm!("mov rdx, rsi", "lea r8, [rsp + 0xe8]", "jmp {}", sym publish);
+}
+
+unsafe extern "win64" fn publish(mode: u32, record: *mut u8, selector: *mut i32) -> u8 {
+    // SAFETY: the title's mode predicate takes ECX and returns AL.
+    let original = unsafe { std::mem::transmute::<usize, Disabled>(DISABLED.load(Ordering::Acquire)) };
+    let disabled = original(mode);
+    if AVAILABLE.load(Ordering::Acquire) && disabled == 0 {
+        let fit = Fit { middle: FIT_ACTIVE.load(Ordering::Acquire), outer: DEEP.load(Ordering::Acquire) };
+        // SAFETY: the title owns the aligned record through the outer cutoff.
+        unsafe { adjust(record, selector, fit) };
+    }
+    disabled
+}
+
+/// Redirects every site to its shim, then turns the shims on.
+///
+/// # Safety
+/// The image at `base` is the one `s` is for, every site passed
+/// [`verify_all`], and no title thread runs yet.
+pub(crate) unsafe fn place(base: usize, s: &SunShadows) -> Result<(), DetourError> {
+    RESOLUTION.store(base + s.fit.target(), Ordering::Release);
+    DISABLED.store(base + s.publish.target(), Ordering::Release);
+    SIZE.store(base + s.sizing[0].target(), Ordering::Release);
+    LEVELS.store(base + s.levels.target(), Ordering::Release);
+    DEPTH.store(base + s.depth.target(), Ordering::Release);
+    // SAFETY: the caller's; until every call is redirected, each shim forwards the original.
+    unsafe {
+        for site in s.sizing {
+            call_site(base + site.rva, &site.bytes, size as *const () as usize)?;
+        }
+        call_site(base + s.depth.rva, &s.depth.bytes, before_depth as *const () as usize)?;
+        call_site(base + s.fit.rva, &s.fit.bytes, before_fit as *const () as usize)?;
+        call_site(base + s.publish.rva, &s.publish.bytes, before_publish as *const () as usize)?;
+    }
+    AVAILABLE.store(true, Ordering::Release);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn retail() -> larp_game::hooks::SunShadows {
+        larp_game::hooks::hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .and_then(|h| h.sun_shadows)
+            .unwrap()
+    }
+
+    #[test]
+    fn every_site_is_compared_before_any_change() {
+        let s = retail();
+        let all = [s.sizing.as_slice(), &[s.levels, s.depth, s.fit, s.publish]].concat();
+        let image = |rva: usize| all.iter().find(|c| c.rva == rva).map(|c| c.bytes).unwrap_or([0; 5]);
+        assert_eq!(verify_all(image, &s), Ok(()));
+        let changed = |rva: usize| if rva == 0x97_E023 { [0xE8, 0, 0, 0, 0] } else { image(rva) };
+        assert_eq!(verify_all(changed, &s), Err(0x97_E023));
+    }
 
     #[test]
     fn only_the_series_x_two_to_one_atlas_grows() {
