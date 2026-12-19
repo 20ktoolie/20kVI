@@ -19,6 +19,9 @@
 //! Not read in the title: the blend its own one-plane path uses for the
 //! same picture, and the order under an HDR output mode, where `frame_end`
 //! gives the interface first (the layer reports no such mode).
+//!
+//! The scene itself is drawn with this pass too, in place of the copy, while
+//! the Colour Filter grades it (`crate::grade`; flag 4).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -51,6 +54,10 @@ float3 linear_to_pq(float3 nits) {
 }
 float4 texel(Corner c) : SV_Target {
     float4 col = plane.Sample(stretch, c.uv);
+    // flags & 4: the scene under the Colour Filter (SDR, sRGB-encoded, opaque)
+    if ((flags & 4u) != 0u) {
+        col.rgb = grade_scene(col.rgb);
+    }
     // flags & 2: SDR UI plane over HDR10 PQ back buffer (un-premultiply before sRGB->PQ, then re-premultiply)
     if ((flags & 2u) != 0u) {
         float alpha = saturate(col.a);
@@ -67,6 +74,11 @@ float4 texel(Corner c) : SV_Target {
     return col;
 }
 "#;
+
+/// The pass's HLSL: the Colour Filter's function, then [`SOURCE`].
+fn source() -> String {
+    crate::grade::default_hlsl() + SOURCE
+}
 
 /// Views of planes, in a heap of ours used as a ring: a view lasts until
 /// its list has run, and a present records one for each plane it draws.
@@ -198,8 +210,9 @@ impl Pass {
 
     fn make(&self, device: &ID3D12Device, format: DXGI_FORMAT, blend: bool) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
-        let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?;
+        let source = source();
+        let vs = crate::host::compile(&source, s!("corner"), s!("vs_5_1"))?;
+        let ps = crate::host::compile(&source, s!("texel"), s!("ps_5_1"))?;
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
         let mut blending = D3D12_BLEND_DESC::default();
         blending.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
@@ -246,7 +259,10 @@ impl Pass {
 /// `plane` readable by pixel shaders and viewed as `viewed`; blended over
 /// what `back` holds (`blend`) or in place of it. The draw sets the list's
 /// descriptor heap, root signature, pipeline, target, viewport, scissor
-/// and topology and puts none of them back. False if nothing was drawn.
+/// and topology and puts none of them back. With `grade`, the picture goes
+/// through the Colour Filter (an opaque scene, not blended). False if
+/// nothing was drawn.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn record(
     host: &crate::host::Host,
     list: &ID3D12GraphicsCommandList,
@@ -256,6 +272,7 @@ pub(crate) fn record(
     plane: &ID3D12Resource,
     viewed: DXGI_FORMAT,
     blend: bool,
+    grade: bool,
 ) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
     let Some(pipeline) = pass.pipeline(&host.device, format, blend) else { return false };
@@ -281,7 +298,8 @@ pub(crate) fn record(
         list.SetPipelineState(&pipeline);
         list.SetGraphicsRootDescriptorTable(0, gpu);
         let hdr = crate::hdr::hdr_active();
-        let flags: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
+        let output: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
+        let flags = output | if grade && !blend && !hdr { 4 } else { 0 };
         let constants = [crate::hdr::paper_white().to_bits(), flags];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
         list.OMSetRenderTargets(1, Some(&target), false, None);
@@ -298,4 +316,19 @@ pub(crate) fn record(
         list.DrawInstanced(3, 1, 0, 0);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::s;
+
+    #[test]
+    fn the_pass_compiles_with_the_grade() {
+        let source = source();
+        assert!(source.contains("float3 grade_scene(float3 encoded)"));
+        assert!(source.contains("(flags & 4u) != 0u"));
+        crate::host::compile(&source, s!("corner"), s!("vs_5_1")).expect("vertex shader");
+        crate::host::compile(&source, s!("texel"), s!("ps_5_1")).expect("pixel shader");
+    }
 }
