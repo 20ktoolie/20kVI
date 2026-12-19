@@ -331,6 +331,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::StickCurve(_)
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
+        Target::TreeLodDistance => s.choices.iter().find(|c| c.text == text.trim()).map(|c| c.value),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PanelScale => match s.key {
             "panel_position" => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
@@ -421,6 +422,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         // [`sun_shadows_high`]; the classifier at the first translation.
         Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(value.is_some_and(|v| v >= 0.5)),
         Target::ColourFilter => larp_gpu::grade::ask(value.is_some_and(|v| v >= 0.5)),
+        Target::TreeLodDistance => TREE_LOD_DISTANCE.store((value.unwrap_or(1.0) as f32).to_bits(), Ordering::Relaxed),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -469,6 +471,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::ScreenEffect(_)
         | Target::SunShadows
         | Target::ColourFilter
+        | Target::TreeLodDistance
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -731,6 +734,15 @@ pub fn screen_effect_kept(effect: ScreenEffect) -> bool {
         .is_none_or(|v| v >= 0.5)
 }
 
+/// The tree LOD distance asked for, live (`tree_lod_distance`; 1 the
+/// title's own): for `apps/larp`'s hooks, read on every call.
+static TREE_LOD_DISTANCE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// The tree LOD distance asked for (1.0 to 10.0; 1.0 the title's own).
+pub fn tree_lod_distance() -> f32 {
+    f32::from_bits(TREE_LOD_DISTANCE.load(Ordering::Relaxed))
+}
+
 /// Whether this run asks for the extended sun shadows (`sun_shadows = high`:
 /// the variable's value, else the file's at the start; not before the
 /// settings are loaded): for `apps/larp`'s patch before the title runs.
@@ -932,7 +944,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::StickCurve(_)
             | Target::PerfAlerts
             | Target::SunShadows
-            | Target::ColourFilter => None,
+            | Target::ColourFilter
+            | Target::TreeLodDistance => None,
         }
     }
 }
@@ -980,7 +993,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::StickCurve(_)
             | Target::PerfAlerts
             | Target::SunShadows
-            | Target::ColourFilter => {}
+            | Target::ColourFilter
+            | Target::TreeLodDistance => {}
         }
     }
 }

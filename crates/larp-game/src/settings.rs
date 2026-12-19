@@ -107,6 +107,9 @@ pub enum Target {
     /// The Colour Filter (`larp_gpu::grade`): 0 off, 1 the scene drawn
     /// without the title's warm yellow-green tint (SDR).
     ColourFilter,
+    /// The tree LOD distance (`apps/larp` `tree_lod`): 1 the title's own, up
+    /// to 10 times the detailed mesh's reach (capped at 500 m).
+    TreeLodDistance,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -147,6 +150,7 @@ impl Target {
             Target::StickCurve(_) => Some("linear"),
             Target::SunShadows => Some("native"),
             Target::ColourFilter => Some("off"),
+            Target::TreeLodDistance => Some("1"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -187,7 +191,8 @@ impl Target {
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
             | Target::SunShadows
-            | Target::ColourFilter => false,
+            | Target::ColourFilter
+            | Target::TreeLodDistance => false,
         }
     }
 }
@@ -831,6 +836,27 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HEAT_HAZE"),
     },
     Setting {
+        key: "tree_lod_distance",
+        page: Page::Picture,
+        label: "Tree detail distance",
+        about: "Experimental, game build 1.0.2.1 only. Trees keep their full 3D mesh further out (up to 500 m) instead of turning into billboards (from PengVIn). Costs CPU and GPU time. From 1 to more takes a restart.",
+        target: Target::TreeLodDistance,
+        choices: &[
+            c("1", 1.0),
+            c("2", 2.0),
+            c("3", 3.0),
+            c("4", 4.0),
+            c("5", 5.0),
+            c("6", 6.0),
+            c("7", 7.0),
+            c("8", 8.0),
+            c("9", 9.0),
+            c("10", 10.0),
+        ],
+        when: When::Now,
+        env: Some("LARP_TREE_LOD_DISTANCE"),
+    },
+    Setting {
         key: "colour_filter",
         page: Page::Picture,
         label: "Colour filter",
@@ -1358,6 +1384,18 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn tree_lod_distance_is_a_live_layer_option_from_1_to_10() {
+        let s = SETTINGS.iter().find(|s| s.key == "tree_lod_distance").expect("tree_lod_distance");
+        assert_eq!(s.target, Target::TreeLodDistance);
+        assert_eq!(s.page, Page::Picture);
+        assert_eq!(s.choices.iter().map(|c| c.value).collect::<Vec<_>>(), (1..=10).map(f64::from).collect::<Vec<_>>());
+        assert_eq!(s.target.layer_default(), Some("1"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Now));
+        assert_eq!(s.env, Some("LARP_TREE_LOD_DISTANCE"));
     }
 
     #[test]

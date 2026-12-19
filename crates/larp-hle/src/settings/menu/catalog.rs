@@ -210,6 +210,8 @@ options! {
         "texture_detail" => row("Texture quality",
             "Lower this first if you run out of VRAM. Each step down halves the resolution of streamed textures.")
             .reverse(),
+        "tree_lod_distance" => row("Tree detail distance",
+            "Trees keep their full 3D detail further out (from PengVIn). From 1 to more takes a restart.").slider(),
         "draw_scale" => row("Draw distance",
             "How far away objects and grass keep their detail. Below 100%, the game also hides more small objects.")
             .slider(),

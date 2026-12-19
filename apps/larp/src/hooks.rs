@@ -2841,6 +2841,33 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
     }
 }
 
+/// The tree LOD distance (`tree_lod_distance`, `crate::tree_lod`) in the
+/// image at `base`, if more than 1 is asked for at the start and it is a build
+/// we have the sites for: every site is compared before any is changed. Call
+/// before the title runs; the distance is then read live.
+pub fn tree_lod(blake3_hex: &str, base: usize) {
+    if larp_hle::settings::tree_lod_distance() <= crate::tree_lod::DEFAULT {
+        return;
+    }
+    const WITHOUT: &str = "the title's own tree distances are kept";
+    let Some(t) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.tree_lod) else {
+        tracing::warn!("hook: none for this build (tree LOD): {WITHOUT}");
+        return;
+    };
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`; reads of its code and data.
+    let read = |rva: usize, n: usize| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, n).to_vec() };
+    if let Err(rva) = crate::tree_lod::verify_all(read, base, &t) {
+        tracing::warn!("hook: tree LOD: title+{rva:#x} is not what the table names: {WITHOUT}");
+        return;
+    }
+    // SAFETY: the image the table is for, every site compared above, and no title code runs yet.
+    if let Err(e) = unsafe { crate::tree_lod::place(base, t) } {
+        panic!("tree LOD: a site not changed after it was compared: {e}; the tree distances would disagree");
+    }
+    tracing::info!(distance = larp_hle::settings::tree_lod_distance(), "tree LOD: installed");
+    println!("tree LOD       x{}", larp_hle::settings::tree_lod_distance());
+}
+
 /// The extended sun shadows (`sun_shadows = high`, `crate::sun_shadows`) in
 /// the image at `base`, if they are asked for and it is a build we have the
 /// sites for: every site is compared before any is changed. Call before the
