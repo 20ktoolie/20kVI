@@ -312,7 +312,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter | Target::FastCpuJobs | Target::LoadBoost | Target::UnderwaterGlass => {
+        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter | Target::FastCpuJobs | Target::LoadBoost | Target::UnderwaterGlass | Target::ReadAhead => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -432,6 +432,8 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::FastCpuJobs => {}
         // Read once, as the DirectStorage workers start, through [`load_boost`].
         Target::LoadBoost => {}
+        // Read once, as the DirectStorage workers start, through [`read_ahead`].
+        Target::ReadAhead => {}
         // Read once, before the title runs, through [`underwater_glass`].
         Target::UnderwaterGlass => {}
         Target::StreamLookahead => larp_gpu::lookahead::ask(value.unwrap_or(0.0) as f32),
@@ -489,6 +491,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::FastCpuJobs
         | Target::LoadBoost
         | Target::UnderwaterGlass
+        | Target::ReadAhead
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -779,6 +782,15 @@ pub fn underwater_glass() -> bool {
     })
 }
 
+/// Whether this run asks for the read-ahead (`read_ahead = on`; not before
+/// the settings are loaded): for `modules::dstorage` as its workers start.
+pub fn read_ahead() -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| {
+        s.opts.iter().find(|o| o.def.target == Target::ReadAhead).and_then(Opt::written).is_some_and(|v| v >= 0.5)
+    })
+}
+
 /// Whether this run asks for the load boost (`load_boost = on`; not before
 /// the settings are loaded): for the DirectStorage workers' start.
 pub fn load_boost() -> bool {
@@ -1004,7 +1016,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::StreamLookahead
             | Target::FastCpuJobs
             | Target::LoadBoost
-            | Target::UnderwaterGlass => None,
+            | Target::UnderwaterGlass
+            | Target::ReadAhead => None,
         }
     }
 }
@@ -1057,7 +1070,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::StreamLookahead
             | Target::FastCpuJobs
             | Target::LoadBoost
-            | Target::UnderwaterGlass => {}
+            | Target::UnderwaterGlass
+            | Target::ReadAhead => {}
         }
     }
 }

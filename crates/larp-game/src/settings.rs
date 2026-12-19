@@ -122,6 +122,9 @@ pub enum Target {
     /// Glass under water keeps its scene copy (`apps/larp` `glass_scene`):
     /// 0 the title's black, 1 fixed.
     UnderwaterGlass,
+    /// DirectStorage sources read ahead into the system file cache
+    /// (`larp_hle::modules::readahead`): 0 off, 1 on.
+    ReadAhead,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -167,6 +170,7 @@ impl Target {
             Target::FastCpuJobs => Some("off"),
             Target::LoadBoost => Some("off"),
             Target::UnderwaterGlass => Some("off"),
+            Target::ReadAhead => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -212,7 +216,8 @@ impl Target {
             | Target::StreamLookahead
             | Target::FastCpuJobs
             | Target::LoadBoost
-            | Target::UnderwaterGlass => false,
+            | Target::UnderwaterGlass
+            | Target::ReadAhead => false,
         }
     }
 }
@@ -869,6 +874,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_UNDERWATER_GLASS"),
     },
     Setting {
+        key: "read_ahead",
+        page: Page::Picture,
+        label: "Read-ahead",
+        about: "Experimental. Streamed data waiting in the queue is asked into Windows' file cache early, so it is in memory when its turn comes (from PengVIn's Linux read-ahead).",
+        target: Target::ReadAhead,
+        choices: SWITCH,
+        when: When::Start("the streaming workers read it as they start"),
+        env: Some("LARP_READ_AHEAD"),
+    },
+    Setting {
         key: "load_boost",
         page: Page::Picture,
         label: "Load boost",
@@ -1458,6 +1473,17 @@ mod tests {
         assert!(!s.target.in_block());
         assert!(matches!(s.when, When::Start(_)));
         assert_eq!(s.env, Some("LARP_UNDERWATER_GLASS"));
+    }
+
+    #[test]
+    fn read_ahead_is_a_start_only_layer_switch_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "read_ahead").expect("read_ahead");
+        assert_eq!(s.target, Target::ReadAhead);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_READ_AHEAD"));
     }
 
     #[test]

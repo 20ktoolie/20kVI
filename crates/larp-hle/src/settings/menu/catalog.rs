@@ -212,6 +212,8 @@ options! {
             .reverse(),
         "load_boost" => row("Load boost",
             "Uses more CPU threads to unpack data while the game loads, not while you play. Takes effect after a restart."),
+        "read_ahead" => row("Read-ahead",
+            "Streamed data is read from disk before its turn, so textures arrive sooner (from PengVIn). Takes effect after a restart."),
         "fast_cpu_jobs" => row("Fast CPU jobs",
             "Runs four of the game's busiest CPU jobs as faster AVX2 versions (from PengVIn). Takes effect after a restart."),
         "stream_lookahead" => row("Streaming lookahead",

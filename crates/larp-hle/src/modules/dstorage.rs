@@ -604,6 +604,55 @@ struct Submission {
     at: Instant,
 }
 
+/// Whether the workers read ahead (`read_ahead`), set as they start.
+static READ_AHEAD: AtomicBool = AtomicBool::new(false);
+
+/// The queued read past the one starting whose source is read ahead: the
+/// three before it start at once on the other workers (two primaries and
+/// two burst helpers on six cores), this one waits for a free worker.
+const AHEAD_AFTER: usize = 3;
+
+/// A read ahead (`super::readahead`): a range of a queued read's file,
+/// holding its own reference on the file until the prefetch has run.
+struct Ahead {
+    file: *mut Instance<File>,
+    offset: u64,
+    len: u64,
+}
+
+// SAFETY: the file object is reference counted atomically and its file
+// handle may be used from any thread.
+unsafe impl Send for Ahead {}
+
+impl Ahead {
+    fn for_request(request: &Request) -> Option<Self> {
+        let file = request.file_source()?;
+        // SAFETY: a queued request holds a reference on its file object.
+        let entry = &unsafe { &*file }.state;
+        let compressed = request.options & (ZLIB | BCPACK) != 0;
+        let (offset, len) =
+            super::readahead::range(compressed, request.offset, u64::from(request.source_size), entry.length)?;
+        add_ref_instance(file);
+        Some(Self { file, offset, len })
+    }
+
+    /// Hands the prefetch to the read-ahead thread; never waits.
+    fn issue(self) {
+        super::readahead::offer(Box::new(move || {
+            // SAFETY: our reference keeps the file object alive until `self` drops.
+            let entry = &unsafe { &*self.file }.state;
+            super::readahead::prefetch(&entry.file, self.offset, self.len);
+            drop(self);
+        }));
+    }
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        release(self.file);
+    }
+}
+
 /// A read a worker runs.
 struct Job {
     lane: u64,
@@ -615,6 +664,8 @@ struct Job {
     staging: u64,
     queued: Stamp,
     boost: ReadBoost,
+    /// A later read of the lane to read ahead (`read_ahead`).
+    ahead: Option<Ahead>,
 }
 
 // SAFETY: as for `Lane`.
@@ -776,6 +827,7 @@ fn scheduler() -> Option<&'static Scheduler> {
             ecores,
             explicit.is_some(),
         );
+        READ_AHEAD.store(crate::settings::read_ahead(), Ordering::Relaxed);
         let load = if crate::settings::load_boost() && explicit.is_none() {
             load_helpers_for(dstorage_workers_for(total_ram_gib(), parallelism), workers, burst, parallelism, ecores)
         } else {
@@ -982,6 +1034,9 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             }
         };
         drop(lanes);
+        if let Some(ahead) = job.ahead.take() {
+            ahead.issue();
+        }
         let priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
         if priority != current && set_worker_priority(priority, burst) {
             current = priority;
@@ -1043,6 +1098,9 @@ fn work_while_loading(scheduler: &'static Scheduler) {
             continue;
         };
         drop(lanes);
+        if let Some(ahead) = job.ahead.take() {
+            ahead.issue();
+        }
         stats::started(job.queued);
         let result = execute(&job.request, job.into.as_ref());
         // As in [`work`]: staging back first, then the read's mip landing.
@@ -1184,6 +1242,11 @@ impl Lanes {
         lane.bypasses = 0;
         let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
+        let ahead = if READ_AHEAD.load(Ordering::Relaxed) {
+            lane.reads.get(AHEAD_AFTER - 1).and_then(|(_, queued, _, _)| Ahead::for_request(queued))
+        } else {
+            None
+        };
         self.staged += staging;
         let size = u64::from(request.destination_size.max(request.source_size)).max(1);
         self.now = self.clock[class];
@@ -1202,6 +1265,7 @@ impl Lanes {
             staging,
             queued: submitted.stamp,
             boost: ReadBoost::for_read(burst, remaining + 1, class, submitted.at.elapsed(), stream_yield, guard),
+            ahead,
         })
     }
 
@@ -3669,6 +3733,43 @@ mod queue_tests {
             assert_eq!(releases, reclaims);
             assert_eq!(out, if done == 2 { [1, 1, 0, 0] } else { [1, 1, 1, 0] });
         }
+    }
+
+    #[test]
+    fn a_started_read_reads_ahead_the_fourth_one_after_it_and_lets_its_file_go() {
+        let path = std::env::temp_dir().join(format!("larp-dstorage-ahead-{}.rpf", std::process::id()));
+        std::fs::write(&path, vec![0x5a; 1 << 20]).unwrap();
+        let handle = std::fs::File::open(&path).unwrap();
+        let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(handle, None)).cast::<Instance<File>>();
+        let refs = || unsafe { &*file }.refs.load(Ordering::Relaxed);
+        let mut lanes = test_lanes(64 << 20);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        for i in 0..5u64 {
+            let request = Request { source: file.cast_const().cast(), offset: i * 65536, ..test_req(65536, ZLIB) };
+            lanes.lanes.get_mut(&1).unwrap().unsubmitted.lock().unwrap().push(Command::Read(QueuedRequest::new(request), None));
+        }
+        lanes.submit(1);
+        assert_eq!(refs(), 6, "ours and the five queued reads'");
+
+        READ_AHEAD.store(false, Ordering::Relaxed);
+        let plain = lanes.start().unwrap();
+        assert!(plain.ahead.is_none(), "off: nothing read ahead");
+        lanes.finish(&plain, Ok(()));
+        drop(plain);
+
+        READ_AHEAD.store(true, Ordering::Relaxed);
+        let mut job = lanes.start().unwrap();
+        READ_AHEAD.store(false, Ordering::Relaxed);
+        let ahead = job.ahead.take().expect("the fourth read after it");
+        assert_eq!((ahead.offset, ahead.len), (4 * 65536, 65536));
+        assert_eq!(refs(), 6, "four queued, the running one, and the read-ahead's own");
+        drop(ahead);
+        assert_eq!(refs(), 5);
+        lanes.finish(&job, Ok(()));
+        drop(job);
+        drop(lanes);
+        release::<File>(file);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
