@@ -254,6 +254,12 @@ impl Pass {
     }
 }
 
+/// Whether a plane can be drawn into a back buffer of `format`, blending or
+/// not: the pass and its pipeline exist (made now if not yet).
+pub(crate) fn can_draw(host: &crate::host::Host, format: DXGI_FORMAT, blend: bool) -> bool {
+    pass(&host.device).is_some_and(|pass| pass.pipeline(&host.device, format, blend).is_some())
+}
+
 /// Records into `list`, a list of the layer's own, the draw of `plane`
 /// over all of `back`: `back` a render target of `size` and `format`,
 /// `plane` readable by pixel shaders and viewed as `viewed`; blended over

@@ -42,6 +42,22 @@ pub(crate) fn applies(format: DXGI_FORMAT) -> bool {
     ASKED.load(Ordering::Relaxed) && encoded(format) && !crate::hdr::hdr_active()
 }
 
+/// The format to read a scene of `scene` as, drawn into a back buffer of `back`: the back buffer's, where the
+/// scene holds the same encoded values (the same format or its typeless one); None where a read would decode them
+/// (a typed sRGB scene): the scene is copied then, ungraded.
+pub(crate) fn scene_view(scene: DXGI_FORMAT, back: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+    use windows::Win32::Graphics::Dxgi::Common::{
+        DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R10G10B10A2_TYPELESS,
+    };
+    let typeless = match back {
+        DXGI_FORMAT_R8G8B8A8_UNORM => DXGI_FORMAT_R8G8B8A8_TYPELESS,
+        DXGI_FORMAT_B8G8R8A8_UNORM => DXGI_FORMAT_B8G8R8A8_TYPELESS,
+        DXGI_FORMAT_R10G10B10A2_UNORM => DXGI_FORMAT_R10G10B10A2_TYPELESS,
+        _ => return None,
+    };
+    (scene == back || scene == typeless).then_some(back)
+}
+
 fn encoded(format: DXGI_FORMAT) -> bool {
     [DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R10G10B10A2_UNORM].contains(&format)
 }
@@ -96,12 +112,14 @@ impl Grade {
     }
 
     /// The correction on the CPU, sRGB-encoded in and out: the reference the shader follows.
+    #[cfg_attr(not(test), allow(dead_code))] // the reference the shader follows
     pub(crate) fn apply(&self, encoded: [f32; 3]) -> [f32; 3] {
         let linear = encoded.map(decode);
         let graded = self.linear(linear);
         graded.map(|v| self.curve(encode(v)))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // the reference the shader follows
     fn linear(&self, c: [f32; 3]) -> [f32; 3] {
         let luma = |c: [f32; 3]| (0..3).map(|k| c[k] * LUMA[k]).sum::<f32>();
         let l = luma(c).max(0.0);
@@ -115,6 +133,7 @@ impl Grade {
         c.map(|v| (l + (v - l) * factor).clamp(0.0, 1.0))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))] // the reference the shader follows
     fn curve(&self, e: f32) -> f32 {
         let e = e.clamp(0.0, 1.0);
         let a = e.powf(self.contrast);
@@ -169,11 +188,13 @@ float3 grade_scene(float3 encoded) {{
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))] // the reference the shader follows
 fn decode(e: f32) -> f32 {
     let e = e.clamp(0.0, 1.0);
     if e > 0.040_45 { ((e + 0.055) / 1.055).powf(2.4) } else { e / 12.92 }
 }
 
+#[cfg_attr(not(test), allow(dead_code))] // the reference the shader follows
 fn encode(l: f32) -> f32 {
     if l > 0.003_130_8 { 1.055 * l.powf(1.0 / 2.4) - 0.055 } else { l * 12.92 }
 }
@@ -257,6 +278,16 @@ mod tests {
         for v in grade.gains.into_iter().chain([grade.highlights, grade.saturation, grade.vibrance, grade.contrast]) {
             assert!(hlsl.contains(&format!("{v:?}")), "{v} missing from\n{hlsl}");
         }
+    }
+
+    #[test]
+    fn the_scene_is_read_as_the_back_buffer_holds_it() {
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB};
+        let back = DXGI_FORMAT_R8G8B8A8_UNORM;
+        assert_eq!(scene_view(DXGI_FORMAT_R8G8B8A8_UNORM, back), Some(back));
+        assert_eq!(scene_view(DXGI_FORMAT_R8G8B8A8_TYPELESS, back), Some(back));
+        // A typed sRGB scene would be read decoded: copied as it is instead.
+        assert_eq!(scene_view(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, back), None);
     }
 
     #[test]

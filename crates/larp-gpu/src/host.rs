@@ -18953,14 +18953,30 @@ impl Host {
                 None
             };
             let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(texture);
-            let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+            // The Colour Filter draws the scene in place of the copy: SDR, a
+            // scene read as it is encoded, and not a frame-warped one.
+            let graded = (sl_warped.is_none() && direct_warped.is_none() && crate::grade::applies(format))
+                .then(|| crate::grade::scene_view(texture.GetDesc().Format, format))
+                .flatten()
+                .filter(|_| crate::planes::can_draw(self, format, false));
+            let access = if graded.is_some() {
+                crate::barriers::ACCESS_SHADER_RESOURCE
+            } else {
+                crate::barriers::ACCESS_COPY_SOURCE
+            };
+            let (mut read, mut unread) = crate::barriers::bracket(shown, access);
             for plane in &over {
                 let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
                 read.extend(there);
                 unread.extend(from);
             }
             crate::barriers::record_textures(list, &read);
-            list.CopyResource(&back, copy_src);
+            if let Some(viewed) = graded {
+                to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                crate::planes::record(self, list, &back, size, format, texture, viewed, false, true);
+            } else {
+                list.CopyResource(&back, copy_src);
+            }
             if let Some(ref w) = sl_warped {
                 copy.hold(Box::new(w.clone()));
             }
@@ -18970,7 +18986,9 @@ impl Host {
                 }
             }
             if drawn {
-                to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                if state != D3D12_RESOURCE_STATE_RENDER_TARGET {
+                    to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                }
                 for plane in &over {
                     crate::planes::record(self, list, &back, size, format, &plane.0.texture, plane.1, true, false);
                 }

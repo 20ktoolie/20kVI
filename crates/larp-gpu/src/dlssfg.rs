@@ -1590,7 +1590,16 @@ impl Presenting {
             // SAFETY: an open list of ours, the swap chain's current buffer
             // and textures of ours in their states of rest.
             unsafe {
-                if whole {
+                // The Colour Filter draws the picture in place of the copy
+                // (its rest state allows the pass's read).
+                let graded = whole
+                    && crate::grade::applies(format)
+                    && crate::grade::scene_view(DXGI_FORMAT(pictures.made_for.2), format).is_some()
+                    && crate::planes::can_draw(host, format, false);
+                if graded {
+                    to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    crate::planes::record(host, list, &back, size, format, source, format, false, true);
+                } else if whole {
                     to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
                     list.CopyResource(&back, source);
                 }
