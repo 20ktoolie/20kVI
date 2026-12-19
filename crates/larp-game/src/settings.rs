@@ -418,6 +418,9 @@ const DRAW_SCALE: &[Choice] = &[
     c("100%", 1.0),
     c("125%", 1.25),
     c("150%", 1.50),
+    c("200%", 2.0),
+    c("250%", 2.5),
+    c("300%", 3.0),
 ];
 const PANEL_SCALES: &[Choice] = &[
     c("75%", 0.75),
@@ -930,7 +933,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "draw_scale",
         page: Page::Picture,
         label: "Draw distance scale",
-        about: "Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.",
+        about: "Scales object and grass detail distances live: below 100% it also raises small-object culling to cut CPU draw calls; above, up to PengVIn's range (objects 300%, grass 200%), at a CPU and VRAM cost.",
         target: Target::DrawScale,
         choices: DRAW_SCALE,
         when: When::Now,
@@ -1477,6 +1480,13 @@ mod tests {
         assert!(!s.target.in_block());
         assert!(matches!(s.when, When::Start(_)));
         assert_eq!(s.env, Some("LARP_FAST_CPU_JOBS"));
+    }
+
+    #[test]
+    fn draw_scale_goes_up_to_pengvins_300_percent() {
+        let s = SETTINGS.iter().find(|s| s.key == "draw_scale").expect("draw_scale");
+        let top: Vec<_> = s.choices.iter().rev().take(4).map(|c| (c.text, c.value)).collect();
+        assert_eq!(top, [("300%", 3.0), ("250%", 2.5), ("200%", 2.0), ("150%", 1.5)]);
     }
 
     #[test]

@@ -241,6 +241,11 @@ fn parse_scale_env(text: &str, min: f64, max: f64) -> Option<f64> {
     (v.is_finite() && (min..=max).contains(&v)).then_some(v)
 }
 
+/// `LARP_DRAW_SCALE`: 20% to 300% (PengVIn's object detail range).
+fn parse_draw_scale_env(text: &str) -> Option<f64> {
+    parse_scale_env(text, 0.20, 3.0)
+}
+
 fn parse_frame_rate_env(text: &str) -> Option<f64> {
     text.trim()
         .parse::<u32>()
@@ -330,7 +335,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
         | Target::PerfAlerts => None,
-        Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
+        Target::DrawScale => parse_draw_scale_env(&text),
         Target::TreeLodDistance => s.choices.iter().find(|c| c.text == text.trim()).map(|c| c.value),
         Target::StreamLookahead => parse_lookahead_env(&text),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
@@ -1069,11 +1074,14 @@ fn draw_scale_value(opts: &[Opt]) -> Option<f64> {
 
 /// The title's `base` for `key` with the draw distance `scale` in it:
 /// `lod_scale`, `grass_lod` and, inversely and below 1.0, `small_cull_threshold`.
+/// Above 100% objects reach at most 3.0 and grass 2.0, PengVIn's ranges
+/// (`pengvin_menu::config` `LOD_RANGE`, `GRASS_RANGE`), past the title's
+/// own parser, which keeps both at 1.0 at most.
 fn scaled_default(key: &str, base: f64, scale: Option<f64>) -> f64 {
     let Some(s) = scale else { return base };
     match key {
-        "lod_scale" if base > 0.0 => (base * s).clamp(base.min(0.5), 4.0),
-        "grass_lod" if base > 0.0 => (base * s).clamp(0.10, 4.0),
+        "lod_scale" if base > 0.0 => (base * s).clamp(base.min(0.5), base.max(3.0)),
+        "grass_lod" if base > 0.0 => (base * s).clamp(0.10, base.max(2.0)),
         "small_cull_threshold" if s < 1.0 && base > 0.0 => (base / s).min(4.0),
         "small_cull_threshold" if s < 1.0 => ((1.0 - s) * 2.5).clamp(0.0, 4.0),
         _ => base,
@@ -1772,6 +1780,35 @@ mod tests {
                 assert!((actual - expected).abs() < 1e-6, "{} at {scale}", o.def.key);
             }
         }
+    }
+
+    #[test]
+    fn high_draw_scale_reaches_pengvins_ranges_and_no_further() {
+        let mut opts = options(Path::new("settings.ini"), &file::File::parse(""));
+        opts.retain(|o| is_draw_scale_controlled(o.def.key));
+        for o in &mut opts {
+            o.env = None;
+            o.title = Some(if o.def.key == "small_cull_threshold" { 0.5 } else { 1.0 });
+        }
+        let mut block = vec![0u8; BLOCK_SIZE];
+        for (scale, lod, grass) in [(1.5, 1.5, 1.5), (2.0, 2.0, 2.0), (2.5, 2.5, 2.0), (3.0, 3.0, 2.0)] {
+            // SAFETY: all three fields belong to this full-sized settings block.
+            unsafe { apply_draw_scale(block.as_mut_ptr(), &opts, Some(scale)) };
+            for o in &opts {
+                let expected = match o.def.key {
+                    "lod_scale" => lod,
+                    "grass_lod" => grass,
+                    "small_cull_threshold" => 0.5,
+                    _ => unreachable!(),
+                };
+                // SAFETY: read the same initialized fields.
+                let actual = unsafe { get(block.as_ptr(), o.def.target) }.unwrap();
+                assert!((actual - expected).abs() < 1e-6, "{} at {scale}: {actual}", o.def.key);
+            }
+        }
+        assert_eq!(parse_draw_scale_env("300%"), Some(3.0));
+        assert_eq!(parse_draw_scale_env("2.5"), Some(2.5));
+        assert_eq!(parse_draw_scale_env("3.5"), None);
     }
 
     #[test]
