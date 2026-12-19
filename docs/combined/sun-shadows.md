@@ -13,7 +13,7 @@ Stufe A der erweiterten Sonnenschatten, portiert aus PengVIn. Mit `high` bekommt
 
 ## Einschalten
 
-- Im Spiel: **F10 → Graphics → Shadows → Sun shadows (extended) → high**. Danach das Spiel neu starten, die Änderung wirkt erst beim nächsten Start.
+- Im Spiel: **F10 → Advanced → Shadows and ray tracing → Sun shadows (extended) → high**. Danach das Spiel neu starten, die Änderung wirkt erst beim nächsten Start.
 - Oder per Kommandozeile: Vor dem Start `LARP_SUN_SHADOWS=1` setzen.
 
 ```powershell
