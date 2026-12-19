@@ -6,7 +6,7 @@ Stufe A der erweiterten Sonnenschatten, portiert aus PengVIn. Mit `high` bekommt
 
 1. Kopiere deinen VODKA-Ordner (mit `vodka.exe`, `vodka-launcher.exe` und den Runtimes) in einen neuen Ordner, zum Beispiel `VODKA-Combined`.
 2. Lege in diesem Ordner leere Ordner `data` und `cache` an. Dann nutzt diese Kopie eigene Einstellungen und einen eigenen Shader-Cache. Dein normales VODKA bleibt unberührt.
-3. Ersetze in der Kopie `vodka.exe` und den Ordner `shader-replace` durch die aus `GTA6-Runner-Combined\target\release\`.
+3. Ersetze in der Kopie `vodka.exe` und den Ordner `shader-replace` durch die aus `target\release\` dieses Repositorys.
 4. Starte für den Test am sichersten direkt `vodka.exe` per Kommandozeile (siehe unten). Ob der Launcher einen Core aus einem anderen Build ohne Rückfrage verwendet, ist nicht geprüft.
 
 **Erster Start:** Der Shader-Übersetzer hat sich geändert. Deshalb bereitet VODKA beim ersten Start alle Shader neu vor, das dauert spürbar länger. Danach geht es wieder normal schnell.

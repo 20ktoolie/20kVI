@@ -610,7 +610,14 @@ static READ_AHEAD: AtomicBool = AtomicBool::new(false);
 /// The queued read past the one starting whose source is read ahead: the
 /// three before it start at once on the other workers (two primaries and
 /// two burst helpers on six cores), this one waits for a free worker.
-const AHEAD_AFTER: usize = 3;
+static AHEAD_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
+
+/// Where in a lane's queue, after the read starting, the read-ahead looks:
+/// past the reads the other `workers - 1` workers take at once (PengVIn:
+/// `WORKERS - 1`). Set as the workers start.
+fn ahead_index(workers: usize) -> usize {
+    workers.saturating_sub(1).clamp(1, 15)
+}
 
 /// A read ahead (`super::readahead`): a range of a queued read's file,
 /// holding its own reference on the file until the prefetch has run.
@@ -866,6 +873,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 load_started += 1;
             }
         }
+        AHEAD_INDEX.store(ahead_index(started + burst_started + load_started), Ordering::Relaxed);
         tracing::info!(
             workers = started,
             requested = workers,
@@ -1243,7 +1251,7 @@ impl Lanes {
         let staging = staging_bytes(&request);
         lane.running.insert(seq, request.address_destination());
         let ahead = if READ_AHEAD.load(Ordering::Relaxed) {
-            lane.reads.get(AHEAD_AFTER - 1).and_then(|(_, queued, _, _)| Ahead::for_request(queued))
+            lane.reads.get(AHEAD_INDEX.load(Ordering::Relaxed)).and_then(|(_, queued, _, _)| Ahead::for_request(queued))
         } else {
             None
         };
@@ -3760,6 +3768,7 @@ mod queue_tests {
         READ_AHEAD.store(true, Ordering::Relaxed);
         let mut job = lanes.start().unwrap();
         READ_AHEAD.store(false, Ordering::Relaxed);
+        assert_eq!((ahead_index(4), ahead_index(6), ahead_index(1), ahead_index(40)), (3, 5, 1, 15));
         let ahead = job.ahead.take().expect("the fourth read after it");
         assert_eq!((ahead.offset, ahead.len), (4 * 65536, 65536));
         assert_eq!(refs(), 6, "four queued, the running one, and the read-ahead's own");

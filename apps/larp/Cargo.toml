@@ -11,6 +11,13 @@ publish.workspace = true
 name = "vodka"
 path = "src/main.rs"
 
+# The name the Americas Launcher's custom runner slots start: runs vodka.exe
+# beside it (`src/bin/victory.rs`).
+[[bin]]
+name = "victory"
+path = "src/bin/victory.rs"
+test = true
+
 [dependencies]
 larp-core.workspace = true
 larp-pe.workspace = true

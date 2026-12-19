@@ -1,14 +1,14 @@
-# Kombinierter GTA-6-Runner: Design
+# Kombinierter Runner: Design
 
 Stand: 2026-12-19
 
 ## Absicht
 
-Ein Runner für den eigenen PC (Windows 11, RTX 5070 mit 12 GB, Ryzen 5 5600X, 32 GB RAM), der die Stabilität und Nvidia-Unterstützung von VODKA mit den grafischen Verbesserungen von PengVIn verbindet. Das Spiel kommt aus dem eigenen Xbox-Backup. Weder Spieldateien noch Spielcode landen im Repository.
+Ein Runner für den eigenen PC (Windows 11, RTX 5070 mit 12 GB, Ryzen 5 5600X, 32 GB RAM), der die Stabilität und Nvidia-Unterstützung von VODKA mit den grafischen Verbesserungen von PengVIn verbindet. Das Spiel stellt jeder Nutzer selbst bereit. Weder Spieldateien noch Spielcode landen im Repository.
 
 ## Ziele
 
-- Basis ist VODKA 0.8.1 (D3D12, Windows, DLSS, Reflex, Launcher). Der Ordner `GTA6-Runner-Combined` ist eine Kopie davon mit eigener Git-Historie.
+- Basis ist VODKA 0.8.1 (D3D12, Windows, DLSS, Reflex, Launcher). Dieses Repository ist eine Kopie davon mit eigener Git-Historie.
 - Die PengVIn-Features werden einzeln portiert, jedes als eigener Commit und mit eigenem Schalter.
 - Neue Features sind standardmäßig aus, bis sie im Spiel getestet sind.
 - Ein Profil mit Voreinstellungen für RTX 5070 und Ryzen 5600X.

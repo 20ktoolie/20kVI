@@ -34,8 +34,8 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
-        println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        println!("cargo:rustc-link-arg-bin=vodka=/EXPORT:D3D12SDKVersion,DATA");
+        println!("cargo:rustc-link-arg-bin=vodka=/EXPORT:D3D12SDKPath,DATA");
     }
     replacements();
     build_id();
