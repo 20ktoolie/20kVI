@@ -1426,6 +1426,9 @@ pub fn reflex(blake3_hex: &str, base: usize) {
         match unsafe { larp_loader::detour(base + f.rva, f.entry, f.rip_relative, replacement, original) } {
             Ok(()) => {
                 tracing::debug!("hook: {name} at title+{:#x} (Reflex)", f.rva);
+                if std::ptr::eq(original, &INGAME_TICK) {
+                    larp_gpu::reflex::note_game_tick_hooked();
+                }
                 #[cfg(feature = "diagnostics")]
                 if std::ptr::eq(original, &INGAME_TICK) {
                     larp_gpu::ticks::configure();
@@ -2941,6 +2944,7 @@ pub fn sun_shadows(blake3_hex: &str, base: usize) {
     if let Err(e) = unsafe { crate::sun_shadows::place(base, s) } {
         panic!("sun shadows: a call not changed after it was compared: {e}; the shadow sites would disagree");
     }
+    larp_hle::settings::note_sun_shadows_placed();
     tracing::info!("sun shadows: high (4096 atlas, C1/C2 fit)");
     println!("sun shadows    high (4096 atlas, C1/C2 fit)");
 }

@@ -1411,6 +1411,19 @@ fn run_ms() -> u64 {
     RUN_START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
+static GAME_TICK_HOOKED: AtomicBool = AtomicBool::new(false);
+
+/// The title's in-game tick is hooked (`apps/larp` `hooks::reflex`), so
+/// `since_game_tick_ms` tells loading from play.
+pub fn note_game_tick_hooked() {
+    GAME_TICK_HOOKED.store(true, Relaxed);
+}
+
+/// Whether `note_game_tick_hooked` was called.
+pub fn game_tick_hooked() -> bool {
+    GAME_TICK_HOOKED.load(Relaxed)
+}
+
 /// Milliseconds since the title last ran a game tick; `None` before its
 /// first. The title runs none while it loads (the world, a save, a fast
 /// travel), whatever Reflex does.

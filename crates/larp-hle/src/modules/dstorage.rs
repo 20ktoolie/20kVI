@@ -334,6 +334,8 @@ impl File {
         }
     }
 
+    /// The thread's own handle of the file. The first reader sizes the
+    /// file's slots, so every worker sets the same count (`reader_slots`).
     fn reader(&self) -> &std::fs::File {
         let (slot, count) = READER_SLOT.get();
         let slots = self
@@ -615,6 +617,12 @@ static READ_AHEAD: AtomicBool = AtomicBool::new(false);
 /// The queued read past the one starting whose source is read ahead: the
 /// three before it start at once on the other workers (two primaries and
 /// two burst helpers on six cores), this one waits for a free worker.
+/// The reader slots every file keeps: one per streaming, burst and load
+/// worker. Whichever worker reads a file first sizes them, so all set this.
+fn reader_slots(workers: usize, burst: usize, load: usize) -> usize {
+    workers + burst + load
+}
+
 static AHEAD_INDEX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(2);
 
 /// Where in a lane's queue, after the read starting, the read-ahead looks:
@@ -765,6 +773,13 @@ fn load_helpers_for(base: usize, primary: usize, burst: usize, parallelism: usiz
 /// How long without a game tick the title counts as loading.
 const LOADING_AFTER_MS: u64 = 250;
 
+/// Whether the load boost's helpers start: asked, no fixed worker count
+/// (`LARP_DSTORAGE_WORKERS`), and the game tick hooked, without which every
+/// moment would look like loading.
+fn load_boost_allowed(asked: bool, explicit_workers: bool, tick_hooked: bool) -> bool {
+    asked && !explicit_workers && tick_hooked
+}
+
 /// Whether the title loads, from the time since its last game tick (`None`:
 /// none yet, as at the first load).
 fn loading(since_game_tick_ms: Option<u64>) -> bool {
@@ -845,7 +860,12 @@ fn scheduler() -> Option<&'static Scheduler> {
             explicit.is_some(),
         );
         READ_AHEAD.store(crate::settings::read_ahead(), Ordering::Relaxed);
-        let load = if crate::settings::load_boost() && explicit.is_none() {
+        let asked = crate::settings::load_boost();
+        let tick_hooked = larp_gpu::reflex::game_tick_hooked();
+        if asked && !tick_hooked {
+            tracing::warn!("dstorage: load boost off: the game tick is not hooked for this build, so loading cannot be told from play");
+        }
+        let load = if load_boost_allowed(asked, explicit.is_some(), tick_hooked) {
             load_helpers_for(dstorage_workers_for(total_ram_gib(), parallelism), workers, burst, parallelism, ecores)
         } else {
             0
@@ -853,7 +873,7 @@ fn scheduler() -> Option<&'static Scheduler> {
         let mut slot = 0;
         let (started, burst_started) = spawn_workers(workers, burst, |i, helper| {
             let name = if helper { format!("dstorage burst {i}") } else { format!("dstorage {i}") };
-            let reader = (slot, workers + burst);
+            let reader = (slot, reader_slots(workers, burst, load));
             let started = std::thread::Builder::new()
                 .name(name)
                 .spawn(move || {
@@ -875,7 +895,7 @@ fn scheduler() -> Option<&'static Scheduler> {
             if std::thread::Builder::new()
                 .name(format!("dstorage load {i}"))
                 .spawn(move || {
-                    READER_SLOT.set((reader, workers + burst + load));
+                    READER_SLOT.set((reader, reader_slots(workers, burst, load)));
                     work_while_loading(scheduler);
                 })
                 .is_ok()
@@ -3609,6 +3629,45 @@ mod queue_tests {
             let first = scope.spawn(move || worker(0));
             let second = scope.spawn(move || worker(1));
             assert_ne!(first.join().unwrap(), second.join().unwrap());
+        });
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn the_load_boost_needs_the_game_tick_to_tell_loading_from_play() {
+        assert!(load_boost_allowed(true, false, true));
+        assert!(!load_boost_allowed(false, false, true), "not asked");
+        assert!(!load_boost_allowed(true, true, true), "LARP_DSTORAGE_WORKERS keeps its count");
+        assert!(
+            !load_boost_allowed(true, false, false),
+            "without the tick hook every moment would look like loading"
+        );
+    }
+
+    #[test]
+    fn a_load_helper_reading_after_a_primary_worker_gets_its_own_handle() {
+        use std::os::windows::io::AsRawHandle;
+        let (workers, burst, load) = (2, 1, 3);
+        assert_eq!(reader_slots(workers, burst, load), 6, "a slot for every worker of every kind");
+        let path =
+            std::env::temp_dir().join(format!("larp-dstorage-load-slot-{}.bin", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        let file = File::new(std::fs::File::open(&path).unwrap(), None);
+        let count = reader_slots(workers, burst, load);
+        std::thread::scope(|scope| {
+            // The primary worker reads the file first and sizes its slots.
+            scope.spawn(|| {
+                READER_SLOT.set((0, count));
+                file.reader();
+            });
+        });
+        std::thread::scope(|scope| {
+            let helper = scope.spawn(|| {
+                READER_SLOT.set((workers + burst + load - 1, count));
+                file.reader().as_raw_handle() as usize
+            });
+            assert_ne!(helper.join().unwrap(), file.file.as_raw_handle() as usize, "not the shared handle");
         });
         drop(file);
         std::fs::remove_file(path).unwrap();

@@ -15,10 +15,10 @@ fn beside(exe: &Path) -> Option<PathBuf> {
     Some(exe.with_file_name("vodka.exe"))
 }
 
-/// The code to exit with for the child's: 0 to 255 as it is, anything else
-/// (or none) a failure.
-fn exit_code(code: Option<i32>) -> u8 {
-    code.and_then(|c| u8::try_from(c).ok()).unwrap_or(1)
+/// The code to exit with for the child's: its own, a crash's NTSTATUS
+/// included, so the launcher sees what vodka.exe ended with; none a failure.
+fn exit_code(code: Option<i32>) -> i32 {
+    code.unwrap_or(1)
 }
 
 fn main() -> ExitCode {
@@ -36,7 +36,11 @@ fn main() -> ExitCode {
     #[cfg(windows)]
     let _job = job::tie(&child);
     match child.wait() {
-        Ok(status) => ExitCode::from(exit_code(status.code())),
+        Ok(status) => {
+            #[cfg(windows)]
+            drop(_job);
+            std::process::exit(exit_code(status.code()))
+        }
         Err(error) => {
             eprintln!("victory: waiting for {} failed: {error}", vodka.display());
             ExitCode::from(1)
@@ -135,8 +139,7 @@ mod tests {
     fn its_exit_code_is_passed_on() {
         assert_eq!(exit_code(Some(0)), 0);
         assert_eq!(exit_code(Some(2)), 2, "`vodka.exe nvprofile` asks for administrator rights with 2");
-        assert_eq!(exit_code(Some(-1)), 1, "outside 0..=255: a failure");
-        assert_eq!(exit_code(Some(300)), 1);
+        assert_eq!(exit_code(Some(0xC000_0005_u32 as i32)), 0xC000_0005_u32 as i32, "a crash keeps its code");
         assert_eq!(exit_code(None), 1, "ended without a code");
     }
 

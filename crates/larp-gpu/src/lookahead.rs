@@ -75,6 +75,11 @@ pub fn note_camera(position: [f32; 3]) {
 
 /// The way ahead now, metres (0 standing or off).
 pub fn ahead_now() -> f32 {
+    // Off reads none, even if a camera sample that read the old setting
+    // stored its way ahead after `ask(0)` cleared it.
+    if !asked() {
+        return 0.0;
+    }
     f32::from_bits(AHEAD.load(Relaxed))
 }
 
@@ -138,6 +143,17 @@ impl Speed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turned_off_it_reads_no_way_ahead_even_after_a_late_camera_sample() {
+        ask(1.5);
+        AHEAD.store(40.0_f32.to_bits(), Relaxed);
+        ask(0.0);
+        // A camera sample that read the old setting stores after the switch.
+        AHEAD.store(40.0_f32.to_bits(), Relaxed);
+        assert_eq!(ahead_now(), 0.0);
+        ask(0.0);
+    }
 
     #[test]
     fn off_or_standing_still_leaves_the_distance_as_it_is() {

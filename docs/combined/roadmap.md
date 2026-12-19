@@ -34,24 +34,16 @@ So bindet der Launcher Runner ein (aus seiner `Data/runners.json`):
 - Der Vodka-Eintrag baut mit `set "RUSTFLAGS=-C target-cpu=x86-64-v3"` und `cargo build --release --locked -p larp`, Exe `target\release\vodka.exe`. Unser Repo baut genauso. Der 5600X unterstützt x86-64-v3 (AVX2), und `Cargo.lock` ist aktuell.
 - Umgebungsvariablen pro Runner stehen in den Startoptionen des Launchers. Dort kommen auch unsere `LARP_*`-Schalter hin.
 
-Drei mögliche Wege:
+**Entschieden: Weg C.** Das Repository ist öffentlich, und der Platz „Custom Runner 1“ baut es. Dafür gibt es `victory.exe`: Es startet `vodka.exe` daneben, denn der Custom-Platz startet `target\release\victory.exe`. Der Build mit dem Befehl des Custom-Platzes (`cargo +stable … --workspace`) ist aus einem frischen Klon von GitHub geprüft.
 
-| Weg | Wie | Haken |
-| --- | --- | --- |
-| **A: Vodka-Ordner umleiten** (empfohlen) | In den Launcher-Einstellungen den Vodka-Ordner (`VodkaRoot`) auf einen **eigenen Klon** von 20kVI zeigen lassen | Ich weiß nicht sicher, ob der Launcher dort selbst `git pull` oder einen Reset macht. Deshalb ein eigener Klon nur für den Launcher, **nie** der Entwicklungsordner |
-| B: Custom-Runner-Platz | Git-URL von 20kVI in „Custom Runner 1“ eintragen | Das Repo ist privat. Ob der Launcher mit deinem GitHub-Login klonen kann, ist ungeprüft. Der Platz erwartet außerdem `victory.exe` statt `vodka.exe` |
-| C: Repo öffentlich machen + B | 20kVI auf öffentlich stellen | Deine Entscheidung. Der Code wird dann für alle sichtbar |
-
-**Zu prüfen beim ersten Start über den Launcher:**
-- Im Log steht die Version unseres Builds.
-- Die DLSS-, FSR- und XeSS-Dateien (`target\release\dlss` usw.) liegen im Klon. Die empfohlenen Umgebungsvariablen des Launchers zeigen auf `{sourceDir}\target\release\…`.
+**Schritt für Schritt:** [americas-launcher.md](americas-launcher.md). Wichtig dabei: Die DLSS-, FSR- und XeSS-Dateien kommen über den Runtime-Download des Launchers. Sie liegen im Ordner des normalen Vodka-Eintrags, und die Startoptionen des Custom-Platzes zeigen dorthin.
 
 ### Wichtig: deine Startoptionen beißen sich mit zwei Features
 
 In deinen Startoptionen für Vodka steht `LARP_DSTORAGE_WORKERS=6`. Das hat zwei Folgen:
 
 - **Load boost** schaltet sich ab, sobald `LARP_DSTORAGE_WORKERS` gesetzt ist. So ist es gebaut: Wer die Worker selbst festlegt, behält seine Zahl. Für den Load-boost-Test die Variable entfernen.
-- **Read-ahead** liest heute den 4. wartenden Auftrag voraus, ausgelegt für 4 gleichzeitige Worker. Mit 6 festen Workern startet dieser Auftrag sofort, und der Hinweis kommt zu spät. → Code-Aufgabe 1.4: den Abstand an die echte Worker-Zahl koppeln.
+- **Read-ahead** las anfangs fest den 4. wartenden Auftrag voraus. Mit 6 Workern kam der Hinweis zu spät. **Behoben (1.4):** Der Abstand folgt jetzt der Zahl laufender Worker.
 
 ---
 
@@ -115,20 +107,27 @@ Du nutzt den Americas Launcher, nicht VODKAs eigenen. Dessen Oberfläche kennt u
 - **Dauerhaft:** `settings.ini` neben `vodka.exe` oder die Umgebungsvariablen in den Startoptionen des Americas Launchers, z. B. `LARP_STREAM_LOOKAHEAD=1.5`, `LARP_READ_AHEAD=on`, `LARP_FAST_CPU_JOBS=1`.
 - VODKAs eigener Launcher (`launcher/`) bleibt unverändert. Er ist für dich nicht relevant.
 
-### 1.2 Hook-Bytes gegen die Exe testen
-Ich habe die Bytes aller Hooks einmal von Hand gegen deine Exe geprüft. Alle stimmen.
-- Daraus einen Test machen, der nur läuft, wenn ein Pfad zur Exe gesetzt ist (z. B. `LARP_TEST_EXE`). Das sieht der Design-Plan so vor.
-- Die Exe selbst kommt nie ins Repository.
+### 1.2 Hook-Bytes gegen die Exe testen — erledigt
+`crates/larp-game/tests/exe_bytes.rs` prüft 25 Stellen gegen die Exe, die `LARP_TEST_EXE` nennt: Sonnenschatten, Baum-LOD, Glas und die vier Job-Funktionen. Ohne die Variable wird der Test übersprungen. Gegen deine Exe ist er grün. Gegen eine falsche Datei schlägt er fehl, wie er soll.
 
-### 1.3 Unabhängiges Review
-Nach der Projektregel bekommen riskante Änderungen ein unabhängiges Review. Kandidaten:
-- Glas-Patch: schreibt Code des Spiels um.
-- Read-ahead: Lebensdauer der Dateireferenz über Threads hinweg.
-- Streaming lookahead: läuft in einem heißen Pfad.
+### 1.3 Unabhängiges Review — erledigt
+Ein unabhängiger Reviewer hat alle eigenen Änderungen seit dem VODKA-Import geprüft. Kritische Funde gab es keine. Behoben, jeweils mit einem Test, der vorher fehlschlug:
+- **Load boost:** Die Load-Worker teilten sich ein Datei-Handle, sobald ein normaler Worker eine Datei zuerst las. Damit war der Gewinn des Load boost größtenteils weg. Jetzt hat jeder Worker sein eigenes Handle.
+- **Load boost:** Ohne platzierten Tick-Hook galt das ganze Spiel als Ladebildschirm. Jetzt startet der Load boost nur mit Tick-Hook und meldet sonst im Log, warum er aus bleibt.
+- **Sonnenschatten:** Qualität und Schatten-Shader änderten sich auch dann, wenn der Code-Patch nicht saß. Jetzt nur noch mit platziertem Patch.
+- **Streaming lookahead:** Nach dem Ausschalten konnte ein letzter Wert hängen bleiben. Jetzt liest er ausgeschaltet nichts mehr.
+- **victory.exe:** Absturzcodes wie 0xC0000005 kommen jetzt unverändert beim Launcher an. Vorher kam nur 1 an.
 
-### 1.4 Read-ahead verfeinern (dringend, wegen deiner Startoptionen)
-- `AHEAD_AFTER` (heute fest 3) an die echte Zahl laufender Worker koppeln: Primär- plus Burst-Worker, mit Load boost auch dessen Helfer, mit `LARP_DSTORAGE_WORKERS` deren Zahl. Bei deinen 6 festen Workern wirkt der Read-ahead sonst kaum.
-- Die Dateizuordnung (`CreateFileMappingW`) einmal pro Datei halten statt bei jedem Hinweis neu anlegen.
+Verschoben, weil klein:
+- Startet der Read-ahead-Thread nicht, bleiben bis zu 8 Dateien offen.
+- Der Read-ahead-Abstand zählt schlafende Load-Worker mit.
+- Schlägt das Platzieren von Baum-LOD oder Sonnenschatten nach der Byteprüfung fehl, bricht der Start ab, statt zu warnen.
+
+**Shader-Cache:** Seit den Sonnenschatten enthält der Schlüssel der Post-Effekt-Shader ein zusätzliches Byte. Shader mit entfernter Vignette, Verlauf, Tiefenunschärfe oder Hitzeflimmern werden nach dem Update einmal neu übersetzt. Die Behebungen oben ändern keine Shader.
+
+### 1.4 Read-ahead verfeinern — erledigt
+- Der Abstand folgt der Zahl laufender Worker: Primär-, Burst- und Load-Worker, auch mit `LARP_DSTORAGE_WORKERS`. Bei 4 Workern ist es der 4. wartende Auftrag, bei 6 der 6.
+- Die Dateizuordnung (`CreateFileMappingW`) entsteht einmal pro Datei, beim ersten Hinweis, und lebt so lange wie die Datei.
 
 ### 1.5 Streaming lookahead absichern
 - Prüfen, ob die Entfernungen des Spiels wirklich in Metern sind. Eine Testfahrt mit Logausgabe der Geschwindigkeit reicht.
@@ -218,10 +217,10 @@ PengVIn hält einen 2,2-GB-Speicherpool des Spiels nur reserviert und belegt ihn
 
 ## Empfohlene Reihenfolge
 
-1. **Phase 0a** (du, mit meiner Anleitung): Den Americas Launcher auf unseren Runner umstellen. Ohne das läuft nichts von dem, was gebaut ist.
-2. **1.4** (ich): Read-ahead an die Worker-Zahl koppeln, wegen `LARP_DSTORAGE_WORKERS=6`.
-3. **Phase 0** (du): Grundtest, Texturtest beim Fahren, lange Sitzung für das Leck.
-4. **1.2–1.3** (ich): Exe-Bytetest, Review. Parallel zu deinen Tests möglich.
+1. **Phase 0a** (du): Custom Runner 1 nach [americas-launcher.md](americas-launcher.md) einrichten. Ohne das läuft nichts von dem, was gebaut ist.
+2. **Phase 0** (du): Grundtest, Texturtest beim Fahren, lange Sitzung für das Leck.
+3. ~~1.2 Exe-Bytetest, 1.3 Review, 1.4 Read-ahead~~ erledigt.
+4. **1.5** (ich, braucht deine Testfahrt mit Log): Lookahead-Einheiten bestätigen.
 5. **Auswertung** deiner Ergebnisse, Fehler beheben, bewährte Optionen als Standard vorschlagen.
 6. **2.1 Long Shadows**: der größte sichtbare Gewinn, der noch fehlt.
 7. **2.4 RT Custom**: großer FPS-Hebel bei überschaubarem Aufwand.

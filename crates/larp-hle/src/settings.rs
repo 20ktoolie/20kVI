@@ -425,8 +425,12 @@ fn ours(def: &Setting, value: Option<f64>) {
             advisor::set_mode(advisor::Mode::from_setting(value));
         }
         // The code patch is read once, before the title runs, by `apps/larp` through
-        // [`sun_shadows_high`]; the classifier at the first translation.
-        Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(value.is_some_and(|v| v >= 0.5)),
+        // [`sun_shadows_high`]; the classifier at the first translation, and
+        // only with the patch placed ([`note_sun_shadows_placed`]).
+        Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(sun_shadows_in_effect(
+            value.is_some_and(|v| v >= 0.5),
+            SUN_SHADOWS_PLACED.load(Ordering::Acquire),
+        )),
         Target::ColourFilter => larp_gpu::grade::ask(value.is_some_and(|v| v >= 0.5)),
         // Read once, before the title runs, by `apps/larp` through [`fast_cpu_jobs`].
         Target::FastCpuJobs => {}
@@ -818,6 +822,22 @@ pub fn sun_shadows_high() -> bool {
     guard.as_ref().is_some_and(|s| sun_shadows_asked(&s.opts))
 }
 
+static SUN_SHADOWS_PLACED: AtomicBool = AtomicBool::new(false);
+
+/// `apps/larp` placed the sun shadow patch: the title's quality and the
+/// shadow classifier may follow it now (asked before, at the settings' load).
+pub fn note_sun_shadows_placed() {
+    SUN_SHADOWS_PLACED.store(true, Ordering::Release);
+    larp_gpu::shader_cache::ask_sun_tiles(true);
+}
+
+/// Whether the sun shadows change anything: asked, and their code patch
+/// placed. Without the patch (another build, a failed check) the title's
+/// quality and its shadow classifier stay as they are.
+fn sun_shadows_in_effect(asked: bool, placed: bool) -> bool {
+    asked && placed
+}
+
 fn sun_shadows_asked(opts: &[Opt]) -> bool {
     opts.iter()
         .find(|o| o.def.target == Target::SunShadows)
@@ -1195,7 +1215,7 @@ pub unsafe fn applying(block: *mut u8) {
             ours.push(format!("draw_scale {}%", (scale * 100.0).round() as u32));
         }
     }
-    if sun_shadows_asked(&s.opts)
+    if sun_shadows_in_effect(sun_shadows_asked(&s.opts), SUN_SHADOWS_PLACED.load(Ordering::Acquire))
         && let Some(o) = s.opts.iter().find(|o| o.def.key == "directional_shadow_quality")
     {
         // SAFETY: the caller's block, writable; a field of the table.
@@ -1758,6 +1778,14 @@ mod lookahead_env_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_shadows_change_nothing_unless_their_patch_is_placed() {
+        assert!(sun_shadows_in_effect(true, true));
+        assert!(!sun_shadows_in_effect(true, false), "asked, but another build or a failed check");
+        assert!(!sun_shadows_in_effect(false, true));
+        assert!(!sun_shadows_in_effect(false, false));
+    }
 
     #[test]
     fn extended_sun_shadows_raise_the_title_quality_unless_low() {
