@@ -307,7 +307,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
+        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -420,6 +420,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         // The code patch is read once, before the title runs, by `apps/larp` through
         // [`sun_shadows_high`]; the classifier at the first translation.
         Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(value.is_some_and(|v| v >= 0.5)),
+        Target::ColourFilter => larp_gpu::grade::ask(value.is_some_and(|v| v >= 0.5)),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
 }
@@ -467,6 +468,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::FirstPersonFov
         | Target::ScreenEffect(_)
         | Target::SunShadows
+        | Target::ColourFilter
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -929,7 +931,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
             | Target::PerfAlerts
-            | Target::SunShadows => None,
+            | Target::SunShadows
+            | Target::ColourFilter => None,
         }
     }
 }
@@ -976,7 +979,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
             | Target::PerfAlerts
-            | Target::SunShadows => {}
+            | Target::SunShadows
+            | Target::ColourFilter => {}
         }
     }
 }

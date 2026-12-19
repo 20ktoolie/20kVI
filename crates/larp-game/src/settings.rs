@@ -104,6 +104,9 @@ pub enum Target {
     /// The sun's shadows (`apps/larp` `sun_shadows`): 0 the title's own,
     /// 1 high (a 4096 atlas tile and further-reaching near cascades).
     SunShadows,
+    /// The Colour Filter (`larp_gpu::grade`): 0 off, 1 the scene drawn
+    /// without the title's warm yellow-green tint (SDR).
+    ColourFilter,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -143,6 +146,7 @@ impl Target {
             Target::PerfAlerts => Some("auto"),
             Target::StickCurve(_) => Some("linear"),
             Target::SunShadows => Some("native"),
+            Target::ColourFilter => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -182,7 +186,8 @@ impl Target {
             | Target::PerfAlerts
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
-            | Target::SunShadows => false,
+            | Target::SunShadows
+            | Target::ColourFilter => false,
         }
     }
 }
@@ -826,6 +831,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HEAT_HAZE"),
     },
     Setting {
+        key: "colour_filter",
+        page: Page::Picture,
+        label: "Colour filter",
+        about: "Experimental, SDR only. Takes the title's warm yellow-green tint out of the scene; the HUD stays as it is (from PengVIn).",
+        target: Target::ColourFilter,
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LARP_COLOUR_FILTER"),
+    },
+    Setting {
         key: "draw_scale",
         page: Page::Picture,
         label: "Draw distance scale",
@@ -1343,6 +1358,19 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn colour_filter_is_a_live_layer_switch_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "colour_filter").expect("colour_filter");
+        assert_eq!(s.target, Target::ColourFilter);
+        assert_eq!(s.page, Page::Picture);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(!s.at_launch());
+        assert!(matches!(s.when, When::Now));
+        assert_eq!(s.env, Some("LARP_COLOUR_FILTER"));
     }
 
     #[test]

@@ -225,6 +225,9 @@ options! {
         "dark_edges" => row("Dark screen edges",
             "Darkens the borders of the picture. If the edges look blocky with this off, turn it back on."),
         "heat_haze" => row("Heat haze", "Shimmer above hot roads and engines."),
+        "colour_filter" => row("Colour filter",
+            "Takes the warm yellow-green tint out of the picture (from PengVIn). SDR only; the HUD stays as it is.")
+            .when(|v| v("hdr") == 0.0),
         "rain_fix" => row("Rain fix",
             "Brings back missing rain in free roam. Missions and cutscenes keep their own rain."),
     }
