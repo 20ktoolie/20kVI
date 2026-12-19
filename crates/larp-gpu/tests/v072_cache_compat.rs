@@ -95,11 +95,12 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn translation_inputs() {
-    // build() hashes both the translator and shader_cache.rs itself.
+    // build() hashes both the translator and shader_cache.rs itself. Combined runner:
+    // re-pinned for the sun shadow tile strip (one full re-translation on first start).
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "5c0cd71f6f1dfd810718e3a999338cfbc9019624ca56540eb37102d1f2e465a9",
+        "bd5db102ce23d17a2c2bf29d0a22b5ac26146dbc9bcade8621287acfff810593",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
