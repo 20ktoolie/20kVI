@@ -110,6 +110,9 @@ pub enum Target {
     /// The tree LOD distance (`apps/larp` `tree_lod`): 1 the title's own, up
     /// to 10 times the detailed mesh's reach (capped at 500 m).
     TreeLodDistance,
+    /// AVX2 versions of four hot job functions (`apps/larp` `native_jobs`):
+    /// 0 the title's, 1 ours.
+    FastCpuJobs,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -151,6 +154,7 @@ impl Target {
             Target::SunShadows => Some("native"),
             Target::ColourFilter => Some("off"),
             Target::TreeLodDistance => Some("1"),
+            Target::FastCpuJobs => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -192,7 +196,8 @@ impl Target {
             | Target::StickCurve(_)
             | Target::SunShadows
             | Target::ColourFilter
-            | Target::TreeLodDistance => false,
+            | Target::TreeLodDistance
+            | Target::FastCpuJobs => false,
         }
     }
 }
@@ -836,6 +841,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_HEAT_HAZE"),
     },
     Setting {
+        key: "fast_cpu_jobs",
+        page: Page::Picture,
+        label: "Fast CPU jobs",
+        about: "Experimental, game build 1.0.2.1 only. Four of the title's busiest CPU job functions run as AVX2 versions of the same work (from PengVIn). Can raise FPS where the CPU limits.",
+        target: Target::FastCpuJobs,
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_FAST_CPU_JOBS"),
+    },
+    Setting {
         key: "tree_lod_distance",
         page: Page::Picture,
         label: "Tree detail distance",
@@ -1384,6 +1399,17 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn fast_cpu_jobs_is_a_start_only_layer_switch_defaulting_to_off() {
+        let s = SETTINGS.iter().find(|s| s.key == "fast_cpu_jobs").expect("fast_cpu_jobs");
+        assert_eq!(s.target, Target::FastCpuJobs);
+        assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+        assert_eq!(s.target.layer_default(), Some("off"));
+        assert!(!s.target.in_block());
+        assert!(matches!(s.when, When::Start(_)));
+        assert_eq!(s.env, Some("LARP_FAST_CPU_JOBS"));
     }
 
     #[test]

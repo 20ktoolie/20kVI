@@ -307,7 +307,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter => {
+        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::ColourFilter | Target::FastCpuJobs => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
@@ -422,6 +422,8 @@ fn ours(def: &Setting, value: Option<f64>) {
         // [`sun_shadows_high`]; the classifier at the first translation.
         Target::SunShadows => larp_gpu::shader_cache::ask_sun_tiles(value.is_some_and(|v| v >= 0.5)),
         Target::ColourFilter => larp_gpu::grade::ask(value.is_some_and(|v| v >= 0.5)),
+        // Read once, before the title runs, by `apps/larp` through [`fast_cpu_jobs`].
+        Target::FastCpuJobs => {}
         Target::TreeLodDistance => TREE_LOD_DISTANCE.store((value.unwrap_or(1.0) as f32).to_bits(), Ordering::Relaxed),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
     }
@@ -472,6 +474,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::SunShadows
         | Target::ColourFilter
         | Target::TreeLodDistance
+        | Target::FastCpuJobs
         | Target::DrawScale
         | Target::PanelScale
         | Target::Field { .. }
@@ -743,6 +746,16 @@ pub fn tree_lod_distance() -> f32 {
     f32::from_bits(TREE_LOD_DISTANCE.load(Ordering::Relaxed))
 }
 
+/// Whether this run asks for the AVX2 job functions (`fast_cpu_jobs = on`;
+/// not before the settings are loaded): for `apps/larp`'s patch before the
+/// title runs.
+pub fn fast_cpu_jobs() -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| {
+        s.opts.iter().find(|o| o.def.target == Target::FastCpuJobs).and_then(Opt::written).is_some_and(|v| v >= 0.5)
+    })
+}
+
 /// Whether this run asks for the extended sun shadows (`sun_shadows = high`:
 /// the variable's value, else the file's at the start; not before the
 /// settings are loaded): for `apps/larp`'s patch before the title runs.
@@ -945,7 +958,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::PerfAlerts
             | Target::SunShadows
             | Target::ColourFilter
-            | Target::TreeLodDistance => None,
+            | Target::TreeLodDistance
+            | Target::FastCpuJobs => None,
         }
     }
 }
@@ -994,7 +1008,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::PerfAlerts
             | Target::SunShadows
             | Target::ColourFilter
-            | Target::TreeLodDistance => {}
+            | Target::TreeLodDistance
+            | Target::FastCpuJobs => {}
         }
     }
 }

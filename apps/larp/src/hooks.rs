@@ -2841,6 +2841,23 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
     }
 }
 
+/// The AVX2 job functions (`fast_cpu_jobs = on`, `crate::native_jobs`) in the
+/// image at `base`, if asked for and it is a build we have the sites for.
+/// Call before the title runs.
+pub fn fast_cpu_jobs(blake3_hex: &str, base: usize) {
+    if !larp_hle::settings::fast_cpu_jobs() {
+        return;
+    }
+    let Some(jobs) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.native_jobs) else {
+        tracing::warn!("hook: none for this build (fast CPU jobs): the title's own are kept");
+        return;
+    };
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`; no title code runs yet.
+    let placed = unsafe { crate::native_jobs::install(base, &jobs) };
+    tracing::info!(?placed, "fast CPU jobs");
+    println!("fast CPU jobs  {}", placed.join(", "));
+}
+
 /// The tree LOD distance (`tree_lod_distance`, `crate::tree_lod`) in the
 /// image at `base`, if more than 1 is asked for at the start and it is a build
 /// we have the sites for: every site is compared before any is changed. Call

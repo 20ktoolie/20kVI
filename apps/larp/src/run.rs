@@ -329,6 +329,7 @@ pub fn run(
     crate::hooks::settings(&hash, image.base());
     crate::hooks::sun_shadows(&hash, image.base());
     crate::hooks::tree_lod(&hash, image.base());
+    crate::hooks::fast_cpu_jobs(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::turn_limit(&hash, image.base());
     crate::hooks::population(&hash, image.base());
