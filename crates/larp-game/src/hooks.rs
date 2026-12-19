@@ -491,6 +491,34 @@ pub struct SunShadows {
     pub publish: CallSite,
 }
 
+/// PengVIn `apps/pengvin/src/tree_lod.rs` (GPL-3.0): the vegetation's mesh
+/// distance, scaled apart from the final 3D cutoff. A function and eleven calls.
+#[derive(Debug, Clone, Copy)]
+pub struct TreeLod {
+    /// The spatial bounds writer shared with other stores (detoured).
+    pub bounds: Function,
+    /// The map class assignment, which can leave the sphere untouched.
+    pub classify: CallSite,
+    /// The map streaming point query, before the 3D vegetation group exists.
+    pub approach: CallSite,
+    /// The per-job group filter, before either layout is culled by distance.
+    pub activation: CallSite,
+    /// Initialization and refresh of the cached billboard distance (one target).
+    pub model: CallSite,
+    pub refresh: CallSite,
+    /// The visibility range with the individual tree's size applied.
+    pub instance: CallSite,
+    /// The batch request distance getter.
+    pub batches: CallSite,
+    /// The drawable's mesh thresholds and final fade (one target).
+    pub mesh: CallSite,
+    pub fade: CallSite,
+    /// The per-view mesh range selector (vtable +0x60).
+    pub selection: CallSite,
+    /// The visibility interval after the imposter type check.
+    pub coverage: CallSite,
+}
+
 /// Fixed instance array and its sole append routine (#2700, @sanleesam #3217).
 #[derive(Debug, Clone, Copy)]
 pub struct InstanceList {
@@ -1315,6 +1343,8 @@ pub struct Hooks {
     pub heap_events: Option<HeapEvents>,
     pub rain_height_range: Option<RainHeightRange>,
     pub sun_shadows: Option<SunShadows>,
+    /// The tree LOD distance (`apps/larp` `tree_lod`).
+    pub tree_lod: Option<TreeLod>,
     pub instance_list: Option<InstanceList>,
     pub record_room: Option<RecordRoom>,
     pub speech: Option<Speech>,
@@ -2081,6 +2111,21 @@ const HOOKS: &[Hooks] = &[Hooks {
         fit: CallSite { rva: 0x97_E023, bytes: [0xE8, 0x98, 0x25, 0x00, 0x00] },
         publish: CallSite { rva: 0x97_F542, bytes: [0xE8, 0x39, 0x0D, 0xA5, 0x04] },
     }),
+    tree_lod: Some(TreeLod {
+        // push r15, r14, r13: three whole pushes.
+        bounds: Function { rva: 0x548_32E0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
+        classify: CallSite { rva: 0x23D_861E, bytes: [0xE8, 0x6D, 0x03, 0x00, 0x00] },
+        approach: CallSite { rva: 0x23D_4EEB, bytes: [0xE8, 0xE0, 0x4E, 0xCC, 0xFE] },
+        activation: CallSite { rva: 0x4F2_C0DF, bytes: [0xE8, 0xAC, 0x29, 0x00, 0x00] },
+        model: CallSite { rva: 0x68_DA29, bytes: [0xE8, 0x42, 0x97, 0x7D, 0x04] },
+        refresh: CallSite { rva: 0x4E6_6FC3, bytes: [0xE8, 0xA8, 0x01, 0x00, 0x00] },
+        instance: CallSite { rva: 0xDE_1DE7, bytes: [0xE8, 0x44, 0xE7, 0x28, 0x04] },
+        batches: CallSite { rva: 0x556_436D, bytes: [0xE8, 0xDE, 0x2E, 0x90, 0xFF] },
+        mesh: CallSite { rva: 0x557_9D65, bytes: [0xE8, 0x76, 0xB9, 0x8E, 0xFF] },
+        fade: CallSite { rva: 0x4E6_538F, bytes: [0xE8, 0x4C, 0x03, 0x00, 0x00] },
+        selection: CallSite { rva: 0x4EC_70D1, bytes: [0xE8, 0x0A, 0x6F, 0x1A, 0xFB] },
+        coverage: CallSite { rva: 0xDE_1E4B, bytes: [0xE8, 0x10, 0x21, 0x39, 0x04] },
+    }),
     speech: Some(Speech {
         // push r15, r14, r13 / push r15, r14, r12 / push r14, rsi, rdi, rbp, rbx.
         line_play: Function { rva: 0x1AA_9BB0, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
@@ -2455,6 +2500,26 @@ mod tests {
         assert_eq!(s.depth.target(), 0x98_0150);
         assert_eq!(s.fit.target(), 0x98_05C0);
         assert_eq!(s.publish.target(), 0x53D_0280);
+    }
+
+    #[test]
+    fn tree_lod_sites_call_the_pengvin_targets() {
+        let t = hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .and_then(|h| h.tree_lod)
+            .unwrap();
+        assert_eq!(t.bounds.rva, 0x548_32E0);
+        assert_eq!(t.bounds.entry, [0x41, 0x57, 0x41, 0x56, 0x41, 0x55]);
+        assert_eq!(t.classify.target(), 0x23D_8990);
+        assert_eq!(t.approach.target(), 0x109_9DD0);
+        assert_eq!(t.activation.target(), 0x4F2_EA90);
+        assert_eq!(t.model.target(), 0x4E6_7170);
+        assert_eq!(t.refresh.target(), t.model.target());
+        assert_eq!(t.instance.target(), 0x507_0530);
+        assert_eq!(t.batches.target(), 0x4E6_7250);
+        assert_eq!(t.mesh.target(), 0x4E6_56E0);
+        assert_eq!(t.fade.target(), t.mesh.target());
+        assert_eq!(t.selection.target(), 0x6_DFE0);
+        assert_eq!(t.coverage.target(), 0x517_3F60);
     }
 
     #[test]
