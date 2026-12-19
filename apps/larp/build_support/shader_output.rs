@@ -28,3 +28,11 @@ pub fn stage(dir: &Path, built: &[PathBuf]) -> io::Result<bool> {
     }
     Ok(true)
 }
+
+/// The profile folder (`target\release`, or `target\<triple>\release`) a
+/// build script's `OUT_DIR` lies in: the parent of its nearest `build`
+/// folder. Cargo up to 1.98 writes `<profile>\build\larp-<hash>\out`, newer
+/// Cargo `<profile>\build\larp\<hash>\out`.
+pub fn profile_folder(out_dir: &Path) -> Option<&Path> {
+    out_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build"))?.parent()
+}

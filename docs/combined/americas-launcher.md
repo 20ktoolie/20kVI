@@ -7,9 +7,11 @@ So startet der Americas Launcher diesen Runner statt des originalen VODKA. Der n
 1. Im Launcher **Custom Runner 1** öffnen.
 2. Als Git-URL `https://github.com/20ktoolie/20kVI` eintragen.
 3. **Build** drücken. Der Launcher klont das Repository und baut es mit `cargo +stable … build --release --workspace`. Der erste Build dauert einige Minuten.
+   Viele Warnungen `use of deprecated method … fetch_update` sind normal. Rust 1.100 hat die Funktion umbenannt, am Ergebnis ändert das nichts. Die Warnung `Cannot locate the profile folder` darf dagegen nicht mehr erscheinen: Sie bedeutet, dass die Ersatz-Shader fehlen (behoben seit Commit „build: find the profile folder in Cargo's new build layout“).
 4. Nach dem Build liegen in `target\release` zwei Programme:
    - `vodka.exe` ist der Runner.
    - `victory.exe` ist der Name, den der Custom-Platz startet. Es startet `vodka.exe` daneben mit denselben Argumenten. Beendet der Launcher es, endet das Spiel mit.
+   - Daneben liegt der Ordner `shader-replace` mit rund 200 Dateien. Fehlt er, fehlen Sonnenschatten, Farbfilter und die anderen Ersatz-Shader.
 
 ## 2. Startoptionen für Custom Runner 1
 

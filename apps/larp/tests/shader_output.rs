@@ -111,3 +111,17 @@ fn incomplete_promoted_replacement_falls_back_to_translation() {
     check(true);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_profile_folder_is_found_in_both_cargo_build_layouts() {
+    let profile = Path::new(r"D:\src\runner\target\release");
+    // Cargo up to 1.98: <profile>\build\larp-<hash>\out
+    assert_eq!(shader_output::profile_folder(&profile.join(r"build\larp-7650a74d6e8644b6\out")), Some(profile));
+    // Newer Cargo: <profile>\build\larp\<hash>\out, also with mixed separators.
+    assert_eq!(shader_output::profile_folder(&profile.join(r"build\larp/7650a74d6e8644b6\out")), Some(profile));
+    assert_eq!(shader_output::profile_folder(&profile.join(r"build\larp\7650a74d6e8644b6\out")), Some(profile));
+    // A target triple folder stays part of the profile.
+    let triple = Path::new(r"D:\src\runner\target\x86_64-pc-windows-msvc\release");
+    assert_eq!(shader_output::profile_folder(&triple.join(r"build\larp-1\out")), Some(triple));
+    assert_eq!(shader_output::profile_folder(Path::new(r"D:\elsewhere\out")), None);
+}
