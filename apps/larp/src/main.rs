@@ -9,6 +9,8 @@ mod copyback;
 mod evidence;
 mod first_person_fov;
 mod heap_events;
+#[cfg(all(test, windows))]
+mod hook_sites;
 mod hooks;
 mod inspect;
 mod jobpool;
