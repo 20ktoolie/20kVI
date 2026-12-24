@@ -232,6 +232,8 @@ options! {
     }
     EFFECTS("Effects") {
         "motion_blur" => row("Motion blur", "Blurs fast movement."),
+        "water_order" => row("Steady water ripples",
+            "Stops ripples and foam on pools and hot tubs from flickering (from larp-more-better). Takes effect after a restart."),
         "depth_of_field" => row("Depth of field", "Blurs whatever is outside the camera's focus, mostly in cutscenes."),
         "vignette" => row("Vignette", "Darkens the corners of the screen."),
         "aim_vignette" => row("Aim and speed vignette", "Darkens the corners while you aim or drive fast."),
@@ -328,6 +330,8 @@ options! {
         "directional_shadow_quality" => row("Sun shadows", "Quality of the sun's shadows."),
         "sun_shadows" => row("Sun shadows (extended)",
             "High: a sharper, larger sun shadow map reaching further (from PengVIn). Takes effect after a restart."),
+        "shadow_bias_fix" => row("Headlight shadow fix",
+            "Removes ripples in shadows cast by headlights and lamps (from larp-more-better). The next start compiles the affected shadows once."),
         "local_shadow_quality" => row("Local light shadows", "Quality of shadows cast by nearby lights."),
         "rt_directional_shadows" => row("Ray-traced sun shadows", "Quality of ray-traced shadows cast by the sun."),
         "rt_local_shadows" => row("Ray-traced local shadows", "Quality of ray-traced shadows cast by nearby lights."),

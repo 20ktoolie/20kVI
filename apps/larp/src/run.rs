@@ -274,6 +274,11 @@ pub fn run(
     let settings = larp_hle::runtime::title().settings_file();
     let evidence = crate::evidence::begin(&settings, false)?;
     larp_hle::settings::load(settings);
+    let shadow_bias = larp_hle::settings::patch(larp_game::settings::Patch::ShadowBiasFix);
+    larp_gpu::pipeline::ask_shadow_bias(shadow_bias);
+    if shadow_bias {
+        tracing::info!("shadow bias (shadow_bias_fix, LARP_D16_BIAS): 16-bit depth counted in 24-bit steps");
+    }
     larp_loader::report_crashes();
     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
         if larp_loader::enable_parachute_guard(&hash, image.base()) {
@@ -343,6 +348,8 @@ pub fn run(
     crate::record_room::install(&hash, image.base());
     crate::weather::install(&hash, image.base());
     crate::rain::install(&hash, image.base(), image.info().size_of_image as usize, crate::weather::installed());
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { larp_hle::water_order::install(&hash, image.base(), image.info().size_of_image as usize) };
     crate::copyback::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::mip_counts(&hash, image.base());
     #[cfg(feature = "diagnostics")]

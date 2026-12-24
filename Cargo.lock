@@ -336,6 +336,7 @@ dependencies = [
  "larp-overlay",
  "larp-pe",
  "larp-tracy",
+ "loom",
  "opus-pure",
  "tracing",
  "windows",

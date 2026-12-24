@@ -147,6 +147,12 @@ pub enum Patch {
     /// The title's lock, job queue pop and frame heap with less traffic
     /// between cores (`apps/larp` `spinfix`).
     SpinFixes,
+    /// The depth bias of 16-bit depth counted in the host's 24-bit steps
+    /// (`larp_gpu::pipeline::ask_shadow_bias`).
+    ShadowBiasFix,
+    /// The title's water disturbers kept in the frame they were made for
+    /// (`larp_hle::water_order`).
+    WaterOrder,
 }
 
 impl Patch {
@@ -155,7 +161,8 @@ impl Patch {
     pub const fn modes(self) -> &'static [&'static str] {
         match self {
             Patch::JoinWake => &["report", "all"],
-            Patch::CrashGuards | Patch::SpinFixes => &[],
+            Patch::WaterOrder => &["probe"],
+            Patch::CrashGuards | Patch::SpinFixes | Patch::ShadowBiasFix => &[],
         }
     }
 }
@@ -941,6 +948,26 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_TTAS_SPINFIX"),
     },
     Setting {
+        key: "shadow_bias_fix",
+        page: Page::Picture,
+        label: "Headlight shadow fix",
+        about: "Experimental. Removes the ripples in shadows cast by headlights and other lamps: their depth offset is counted in the steps of the depth format the PC uses (from larp-more-better). The first start with it on compiles the affected shadow pipelines once.",
+        target: Target::Patch(Patch::ShadowBiasFix),
+        choices: SWITCH,
+        when: When::Start("the title describes its pipelines while it loads"),
+        env: Some("LARP_D16_BIAS"),
+    },
+    Setting {
+        key: "water_order",
+        page: Page::Picture,
+        label: "Steady water ripples",
+        about: "Experimental, game build 1.0.2.1 only. Ripples and foam on pools, hot tubs and other small water stop flickering: each frame's ripples stay in that frame (from larp-more-better).",
+        target: Target::Patch(Patch::WaterOrder),
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_WATER_DISTURBER_ORDER"),
+    },
+    Setting {
         key: "read_ahead",
         page: Page::Picture,
         label: "Read-ahead",
@@ -1547,6 +1574,8 @@ mod tests {
             ("crash_guards", Patch::CrashGuards, "LARP_CRASH_GUARDS"),
             ("join_wake", Patch::JoinWake, "LARP_JOIN_WAKE"),
             ("spin_fixes", Patch::SpinFixes, "LARP_TTAS_SPINFIX"),
+            ("shadow_bias_fix", Patch::ShadowBiasFix, "LARP_D16_BIAS"),
+            ("water_order", Patch::WaterOrder, "LARP_WATER_DISTURBER_ORDER"),
         ];
         for (key, patch, env) in parts {
             let s = SETTINGS.iter().find(|s| s.key == key).expect(key);

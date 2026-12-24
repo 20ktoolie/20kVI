@@ -329,6 +329,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_MAIN_PRIO",
     "LARP_TTAS_SPINFIX",
     "LARP_TTAS_SPIN_CAP",
+    "LARP_WATER_DISTURBER_ORDER",
+    // The scaled bias is in each pipeline's own key (`host::ask_shadow_bias`).
+    "LARP_D16_BIAS",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];

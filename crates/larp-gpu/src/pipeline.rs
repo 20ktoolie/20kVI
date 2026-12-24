@@ -1416,6 +1416,7 @@ pub(crate) mod samplers;
 mod make;
 mod manifest;
 
+pub use host::ask_shadow_bias;
 pub use host::compiler_guard::with_offline_shader;
 
 /// App-owned crash reporting. Only the request key identifies work at queue
