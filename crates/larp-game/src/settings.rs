@@ -141,6 +141,12 @@ pub enum Patch {
     /// Five guards against known crashes and freezes (`apps/larp` `jobpool`,
     /// `poolfull`, `vehfree`, `larp_hle` `recguard`, `crashguard`).
     CrashGuards,
+    /// Sleeping job workers woken when the main thread waits for their work
+    /// (`larp_hle::joinwake`).
+    JoinWake,
+    /// The title's lock, job queue pop and frame heap with less traffic
+    /// between cores (`apps/larp` `spinfix`).
+    SpinFixes,
 }
 
 impl Patch {
@@ -148,7 +154,8 @@ impl Patch {
     /// itself reads which of its modes they name.
     pub const fn modes(self) -> &'static [&'static str] {
         match self {
-            Patch::CrashGuards => &[],
+            Patch::JoinWake => &["report", "all"],
+            Patch::CrashGuards | Patch::SpinFixes => &[],
         }
     }
 }
@@ -914,6 +921,26 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_CRASH_GUARDS"),
     },
     Setting {
+        key: "join_wake",
+        page: Page::Picture,
+        label: "Wake job threads early",
+        about: "Experimental, game build 1.0.2.1 only. When the game's main thread waits for its jobs, sleeping job threads are woken for the work still queued (from larp-more-better). Not measured yet; can help where the CPU limits the frame rate.",
+        target: Target::Patch(Patch::JoinWake),
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_JOIN_WAKE"),
+    },
+    Setting {
+        key: "spin_fixes",
+        page: Page::Picture,
+        label: "Lighter locks",
+        about: "Experimental, game build 1.0.2.1 only. The game's lock, job queue and frame heap do the same work with less traffic between CPU cores (from larp-more-better). Not measured yet; can help where the CPU limits the frame rate.",
+        target: Target::Patch(Patch::SpinFixes),
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_TTAS_SPINFIX"),
+    },
+    Setting {
         key: "read_ahead",
         page: Page::Picture,
         label: "Read-ahead",
@@ -1516,7 +1543,11 @@ mod tests {
 
     #[test]
     fn the_parts_from_larp_more_better_are_start_only_switches_defaulting_to_off() {
-        let parts = [("crash_guards", Patch::CrashGuards, "LARP_CRASH_GUARDS")];
+        let parts = [
+            ("crash_guards", Patch::CrashGuards, "LARP_CRASH_GUARDS"),
+            ("join_wake", Patch::JoinWake, "LARP_JOIN_WAKE"),
+            ("spin_fixes", Patch::SpinFixes, "LARP_TTAS_SPINFIX"),
+        ];
         for (key, patch, env) in parts {
             let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
             assert_eq!(s.target, Target::Patch(patch));

@@ -309,6 +309,8 @@ pub fn run(
     larp_hle::mouselook::install_for(&hash, image.base());
     larp_hle::vehicle::install_for(&hash, image.base());
     larp_hle::native_actions::install_for(&hash, image.base());
+    // SAFETY: the mapped title image; no title thread runs yet.
+    unsafe { larp_hle::joinwake::install(&hash, image.base(), image.info().size_of_image as usize) };
     crate::hooks::render_phases(&hash, image.base());
     crate::hooks::render_phases_create(&hash, image.base());
     crate::hooks::reflex(&hash, image.base());
@@ -347,6 +349,8 @@ pub fn run(
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
+    // The last: joinwake and others compare the entries it replaces.
+    crate::spinfix::install(&hash, image.base());
     let late = LateDlls {
         host: resolver.host.clone(),
         title_dir: title_dir.to_owned(),

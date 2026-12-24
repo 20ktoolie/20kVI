@@ -249,6 +249,10 @@ options! {
     EXPERIMENTAL("Experimental") {
         "crash_guards" => row("Crash guards",
             "Guards against five known crashes and freezes in long or busy sessions (from larp-more-better). Takes effect after a restart."),
+        "join_wake" => row("Wake job threads early",
+            "Wakes sleeping job threads when the game's main thread waits for them. Not measured yet. Takes effect after a restart."),
+        "spin_fixes" => row("Lighter locks",
+            "The game's busiest lock, queue and heap with less traffic between CPU cores. Not measured yet. Takes effect after a restart."),
         "neural_rendering" => row("Neural Rendering",
             "DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. \
              Download the runtimes on the launcher's System page first."),

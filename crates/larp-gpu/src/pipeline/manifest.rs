@@ -322,6 +322,13 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_VEH_LOCK",
     "LARP_RECSET_GUARD",
     "LARP_CHILD_GUARD",
+    "LARP_JOIN_WAKE",
+    "LARP_JOIN_WAKE_LEAN",
+    "LARP_JOIN_WAKE_MS",
+    "LARP_JOINWAKE_5DF640",
+    "LARP_MAIN_PRIO",
+    "LARP_TTAS_SPINFIX",
+    "LARP_TTAS_SPIN_CAP",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];

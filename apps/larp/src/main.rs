@@ -26,6 +26,7 @@ mod sun_shadows;
 mod glass_scene;
 mod native_jobs;
 mod tree_lod;
+mod spinfix;
 mod translate;
 mod vehfree;
 mod vehlock;

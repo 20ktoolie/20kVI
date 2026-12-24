@@ -575,6 +575,30 @@ pub struct VehFreeList {
     pub record_count: usize,
 }
 
+/// Hot spinlock, MPMC job-queue pop, and transient-heap contention fixes
+/// (`apps/larp` `spinfix`), from larp-more-better 0.8.1 (GPL-3.0-or-later).
+#[derive(Debug, Clone, Copy)]
+pub struct SpinFixes {
+    /// `sysCriticalSectionToken::Lock` (`0x4B40`): global recursive critical
+    /// section with a raw 1,000-iteration `LOCK CMPXCHG` spinloop.
+    pub critical_lock: Function,
+    /// Slow waiter helper (`0xA7_C330`) called once spin budget expires.
+    pub critical_slow_wait: usize,
+    /// `GetCurrentThreadId` IAT thunk (`0x10D_65A0`) and TLS cache offset (`0x1454`).
+    pub get_current_tid: usize,
+    pub tls_tid_at: usize,
+    /// Bounded 2048-slot MPMC job-queue pop (`0x4D9_DA60`) missing `PAUSE` on retries.
+    pub mpmc_pop: Function,
+    /// `g_frameheap` bump allocator (`0x3_1E30`) running 64-bit `DIV` GCD/modulo loops.
+    pub frameheap_alloc: Function,
+    pub frameheap_align_table: usize,
+    pub frameheap_bias: usize,
+    pub frameheap_base: usize,
+    pub frameheap_buffers: usize,
+    pub frameheap_buffer_stride: usize,
+    pub frameheap_state: usize,
+}
+
 /// PengVIn `crates/pengvin-game/src/hooks/effects.rs` (GPL-3.0): in the
 /// title's set-up of a pass's shared resources (0x204CB0), the test of the
 /// pass type that sends types 0xB and 0x2B to bind the title's black texture
@@ -1437,6 +1461,9 @@ pub struct Hooks {
     pub job_pool: Option<JobPool>,
     /// The vehicle buffer pool's lists (`apps/larp` `vehfree`), from the same.
     pub veh_free_list: Option<VehFreeList>,
+    /// The critical section's lock, the job queue's pop and the frame heap
+    /// (`apps/larp` `spinfix`), from the same.
+    pub spin_fixes: Option<SpinFixes>,
     pub instance_list: Option<InstanceList>,
     pub record_room: Option<RecordRoom>,
     pub speech: Option<Speech>,
@@ -2261,6 +2288,38 @@ const HOOKS: &[Hooks] = &[Hooks {
         header_len: 0x30,
         records: 0x908_EFF0,
         record_count: 0x908_F040,
+    }),
+    spin_fixes: Some(SpinFixes {
+        // push r15, r14, rsi, rdi, rbp, rbx; sub rsp, 28h.
+        critical_lock: Function {
+            rva: 0x4B40,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28],
+            rip_relative: &[],
+        },
+        critical_slow_wait: 0xA7_C330,
+        get_current_tid: 0x10D_65A0,
+        tls_tid_at: 0x1454,
+        // mov eax, [rcx+4]; mov r8d, eax; mov edx, eax.
+        mpmc_pop: Function {
+            rva: 0x4D9_DA60,
+            entry: &[0x8B, 0x41, 0x04, 0x41, 0x89, 0xC0, 0x89, 0xC2],
+            rip_relative: &[],
+        },
+        // push r15..rbx; sub rsp, 38h.
+        frameheap_alloc: Function {
+            rva: 0x3_1E30,
+            entry: &[
+                0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48,
+                0x83, 0xEC, 0x38,
+            ],
+            rip_relative: &[],
+        },
+        frameheap_align_table: 0x620_85C0,
+        frameheap_bias: 0x77A_E2A0,
+        frameheap_base: 0x77A_E310,
+        frameheap_buffers: 0x77A_E1D0,
+        frameheap_buffer_stride: 0x18,
+        frameheap_state: 0x77A_E340,
     }),
     // `mov eax, esi; or eax, 0x20; cmp eax, 0x2B`, before `je 0x20533E`. Every
     // branch to these bytes lands on the first one.
