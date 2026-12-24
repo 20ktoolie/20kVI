@@ -43,6 +43,8 @@ Falls der Launcher `%LOCALAPPDATA%` nicht auflöst (DLSS fehlt dann im F10-Menü
 | `LARP_FAST_CPU_JOBS=1` | AVX2-Versionen von vier Job-Funktionen des Spiels | Graphics → Detail |
 | `LARP_UNDERWATER_GLASS=on` | Glas unter Wasser zeigt die Szene statt Schwarz | Graphics → Effects |
 
+Dazu kommen sechs Teile aus larp-more-better, siehe [lmb.md](lmb.md).
+
 Sonnenschatten, Farbfilter, Baum-LOD und Sichtweite bis 300 % stellst du im F10-Menü ein. Die Werte landen in `settings.ini` neben `vodka.exe`.
 
 ## 3. Prüfen, ob es unser Runner ist
@@ -68,6 +70,8 @@ cargo test -p larp-game --test exe_bytes -- --nocapture
 ```
 
 Grün bedeutet, dass alle 25 Stellen zur Exe passen. Rot nennt jede Stelle, die abweicht. Dann den Patch nicht testen.
+
+Ein zweiter Test setzt fast alle Hooks auf eine Kopie der Exe im Speicher und prüft, dass sich keine überschneiden. Siehe [lmb.md](lmb.md#geprüft).
 
 ## Ungeprüft
 

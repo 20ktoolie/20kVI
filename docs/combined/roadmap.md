@@ -20,6 +20,7 @@ Alles unten ist nach Reihenfolge sortiert. Was **Spieltest** braucht, kannst nur
 | Glas unter Wasser | `underwater_glass` | nein |
 | Sichtweite bis 300 % | `draw_scale` | nein |
 | Read-ahead (Linux `fadvise` → Windows) | `read_ahead` | nein |
+| Sechs Teile aus larp-more-better ([lmb.md](lmb.md)) | `crash_guards`, `join_wake`, `spin_fixes`, `shadow_bias_fix`, `water_order`, `varied_weather` | nein |
 | VRAM-Wachstum auswerten | `scripts/vram_growth.py` | Werkzeug, braucht Logs |
 
 Alle neuen Optionen sind standardmäßig **aus**. So schreibt es die Projektregel vor: Ein Standard ändert sich erst, wenn Messung und Bildvergleich vorliegen.
@@ -189,9 +190,21 @@ Ein eigener NVIDIA-Treiber ist kein gangbarer Weg (siehe `linux-vorteile.md`). D
 **Cache-Auswirkung:** Jeder geänderte Shader wird neu übersetzt.
 
 ### 3.2 Profil für deinen PC
-Der Design-Plan sieht ein Profil mit Voreinstellungen für RTX 5070 und 5600X vor. Es gibt noch keins.
-- Erst nach Phase 0, mit den Werten, die sich bewährt haben.
-- Als fertiger Satz Umgebungsvariablen für die Startoptionen des Americas Launchers, plus eine passende `settings.ini`-Vorlage.
+Stand 24.12.2026: erste Fassung eingetragen, **im Spiel noch nicht gemessen**. Grundlage ist das Log vom 23.12. (VODKA 0.9.1, 1440p, DLSS Quality, 5600X): im Median 30 FPS ohne Frame Generation, keine Wartezeit auf die GPU, 9,6 von 10,9 GB VRAM belegt. Die CPU bremst, die Karte hat Luft.
+
+| `settings.ini` | vorher | jetzt | Grund |
+| --- | --- | --- | --- |
+| `draw_scale` | `default` (100 %) | `70%` | stärkster CPU-Hebel laut VODKA. Passt zu 50 % Fußgängern und Verkehr |
+| `bvh_quality` | `ultra` | `default` (high) | PS5-Pro-Zusatz, vermutlich CPU-Last |
+| `rt_lod_light_shadows` | `on` | `default` (aus) | wie oben |
+| `shadow_long_shadows` | `on` | `default` (aus) | wie oben |
+| `shadow_grass_shadows` | `high` | `default` (medium) | wie oben |
+| `hdr_peak_brightness` | `1000` | `400` | Der Monitor meldet 460 Nits. Bei 400 erreicht das Bild gemessen rund 450 |
+| `neural_rendering` | `on` | `default` (aus) | Laufzeit nicht installiert, war wirkungslos |
+
+- DLSS Quality, Ray Reconstruction, Frame Generation 2x und volle Texturen bleiben: Sie kosten GPU und VRAM, nicht CPU.
+- VODKA und 20kVI teilen sich diese Datei. Startet der Americas Launcher VODKA als „PS5 Pro“, schreibt er seine Pro-Werte wieder hinein, also die vier Zeilen mit PS5-Pro-Zusatz.
+- Nach dem Wechsel auf den Ryzen 7 5800X3D neu messen und `draw_scale` schrittweise anheben: 80 %, 90 %, 100 %.
 
 ### 3.3 Engine-Felder aus „untested“ übernehmen
 VODKA kennt viele Engine-Einstellungen, führt sie aber als ungetestet. Kandidaten, die zu deinen Problemen passen:
