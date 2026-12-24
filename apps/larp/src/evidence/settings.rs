@@ -63,6 +63,7 @@ fn override_value(s: &Setting, text: &str) -> Option<f64> {
                 _ => None,
             }
         }
+        Target::Patch(patch) => larp_hle::settings::parse_patch_env(patch, t),
         Target::DisplayMode => match t.to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
             "borderless"
@@ -105,7 +106,11 @@ fn numeric_nis_override_matches_named_sharpener() {
 }
 
 fn weather(track: Option<&str>, fix: Option<&str>) -> Result<&'static str> {
-    match (track.map(str::trim), fix.map(str::trim)) {
+    // `LARP_WEATHER` is also the varied weather's switch: a word that switch
+    // takes names no track, and the overrides record it.
+    let switch = SETTINGS.iter().find(|s| s.key == "varied_weather");
+    let track = track.map(str::trim).filter(|t| switch.is_none_or(|s| override_value(s, t).is_none()));
+    match (track, fix.map(str::trim)) {
         (None, None) => Ok("track"),
         (None, Some("0" | "false" | "off")) => Ok("off"),
         (None, Some("1" | "true" | "on")) => Ok("on"),

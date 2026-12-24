@@ -804,8 +804,9 @@ pub fn underwater_glass() -> bool {
 }
 
 /// A part's variable: the on and off words, or one of the part's own modes
-/// ([`Patch::modes`]), which are on too.
-fn parse_patch_env(patch: Patch, text: &str) -> Option<f64> {
+/// ([`Patch::modes`]), which are on too. Public for `apps/larp`'s evidence,
+/// which names the switches a run was started with.
+pub fn parse_patch_env(patch: Patch, text: &str) -> Option<f64> {
     match text.trim().to_ascii_lowercase().as_str() {
         "0" | "off" | "false" | "no" => Some(0.0),
         "1" | "on" | "true" | "yes" => Some(1.0),

@@ -247,6 +247,8 @@ options! {
             .when(|v| v("hdr") == 0.0),
         "rain_fix" => row("Rain fix",
             "Brings back missing rain in free roam. Missions and cutscenes keep their own rain."),
+        "varied_weather" => row("Varied weather",
+            "More clouds, rain and storms in free roam; missions keep their weather (from larp-more-better). Takes effect after a restart."),
     }
     EXPERIMENTAL("Experimental") {
         "crash_guards" => row("Crash guards",

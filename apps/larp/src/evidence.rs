@@ -454,6 +454,25 @@ mod tests {
     }
 
     #[test]
+    fn the_parts_from_larp_more_better_are_named_when_their_variable_is_set() {
+        for s in larp_game::settings::SETTINGS {
+            let larp_game::settings::Target::Patch(patch) = s.target else { continue };
+            let env = s.env.expect("each part has a variable");
+            for (word, on) in [("1", true), ("On", true), ("0", false), ("off", false)]
+                .into_iter()
+                .chain(patch.modes().iter().map(|m| (*m, true)))
+            {
+                let text = options("", &[(env, word)], Console::SeriesX)
+                    .unwrap()
+                    .canonical(device(), Some((1920, 1080)))
+                    .unwrap();
+                let want = format!("\"{}={}\"", s.key, if on { "on" } else { "off" });
+                assert!(text.contains(&want), "{env}={word}: {text}");
+            }
+        }
+    }
+
+    #[test]
     fn weather_combinations_and_missing_inputs() {
         for (fix, label) in [
             (None, "track"),
@@ -467,6 +486,19 @@ mod tests {
                 .canonical(device(), Some((1920, 1080)))
                 .unwrap();
             assert!(text.contains(&format!("\"weather\":\"{label}\"")));
+        }
+        // The varied weather's switch is no track: the overrides record it.
+        for (fix, label) in [(None, "track"), (Some("1"), "on"), (Some("0"), "off")] {
+            for word in ["varied", "on", "Varied "] {
+                let vars: Vec<_> =
+                    fix.map(|v| ("LARP_RAIN_FIX", v)).into_iter().chain([("LARP_WEATHER", word)]).collect();
+                let text = options("", &vars, Console::SeriesX)
+                    .unwrap()
+                    .canonical(device(), Some((1920, 1080)))
+                    .unwrap();
+                assert!(text.contains(&format!("\"weather\":\"{label}\"")), "{text}");
+                assert!(text.contains("varied_weather=on"), "{text}");
+            }
         }
         for (key, value) in [
             ("LARP_WEATHER", "rain"),

@@ -153,6 +153,9 @@ pub enum Patch {
     /// The title's water disturbers kept in the frame they were made for
     /// (`larp_hle::water_order`).
     WaterOrder,
+    /// Weather in spells of its own instead of the story chapter's
+    /// (`larp_weather`), in place of the season fixes of `LARP_WEATHER_FIX`.
+    VariedWeather,
 }
 
 impl Patch {
@@ -162,6 +165,7 @@ impl Patch {
         match self {
             Patch::JoinWake => &["report", "all"],
             Patch::WaterOrder => &["probe"],
+            Patch::VariedWeather => &["varied"],
             Patch::CrashGuards | Patch::SpinFixes | Patch::ShadowBiasFix => &[],
         }
     }
@@ -968,6 +972,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_WATER_DISTURBER_ORDER"),
     },
     Setting {
+        key: "varied_weather",
+        page: Page::Picture,
+        label: "Varied weather",
+        about: "Experimental, game build 1.0.2.1 only. Spells of clouds, rain and storms between the story chapter's own weather; missions keep theirs (from larp-more-better and Beer). Replaces the season fixes of LARP_WEATHER_FIX, works with the rain fix.",
+        target: Target::Patch(Patch::VariedWeather),
+        choices: SWITCH,
+        when: When::Start("its hook is placed once, before the title runs"),
+        env: Some("LARP_WEATHER"),
+    },
+    Setting {
         key: "read_ahead",
         page: Page::Picture,
         label: "Read-ahead",
@@ -1576,6 +1590,7 @@ mod tests {
             ("spin_fixes", Patch::SpinFixes, "LARP_TTAS_SPINFIX"),
             ("shadow_bias_fix", Patch::ShadowBiasFix, "LARP_D16_BIAS"),
             ("water_order", Patch::WaterOrder, "LARP_WATER_DISTURBER_ORDER"),
+            ("varied_weather", Patch::VariedWeather, "LARP_WEATHER"),
         ];
         for (key, patch, env) in parts {
             let s = SETTINGS.iter().find(|s| s.key == key).expect(key);

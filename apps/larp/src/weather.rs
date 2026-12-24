@@ -13,6 +13,10 @@
 //! Opt-in: the fixes are installed only when `LARP_WEATHER_FIX=1` and this
 //! build has a weather hook table (`larp_game::hooks::Hooks::weather`). They
 //! are not installed, and no state of theirs is armed, otherwise.
+//!
+//! The varied weather (`varied_weather`, `LARP_WEATHER=varied`, off when
+//! unset; `larp_weather`) takes their place when it is asked for and starts:
+//! both drive the same weather and would fight.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -1157,10 +1161,59 @@ unsafe fn restore_code_bytes(target: usize, orig: &[u8]) {
     }
 }
 
-/// Installs the dynamic weather and season fixes in the mapped image at `base`
+/// `LARP_WEATHER_VARIANCE`: `low`, `medium`, `high` (unset: the default) or
+/// `extreme`. Anything else is `high`, with the reason.
+fn variance(value: Option<&str>) -> (larp_weather::Variance, Option<String>) {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return (larp_weather::Variance::High, None);
+    };
+    match larp_weather::Variance::parse(v) {
+        Some(x) => (x, None),
+        None => (
+            larp_weather::Variance::High,
+            Some(format!("LARP_WEATHER_VARIANCE={v} is not low, medium, high or extreme: high")),
+        ),
+    }
+}
+
+/// Starts the varied weather (`larp_weather`) on the image at `base`, its
+/// variance from `LARP_WEATHER_VARIANCE`, everything else its defaults.
+/// `false`: it did not start, and nothing of the title was changed.
+fn install_varied(base: usize) -> bool {
+    let env = |k: &str| std::env::var(k).ok();
+    let (variance, why) = variance(env("LARP_WEATHER_VARIANCE").as_deref());
+    if let Some(why) = why {
+        tracing::warn!("weather: {why}");
+    }
+    let settings = larp_weather::Settings {
+        variance,
+        #[cfg(feature = "diagnostics")]
+        dev: larp_weather::Dev::parse(env("LARP_WEATHER_DEV").as_deref(), env("LARP_WEATHER_FORCE").as_deref()),
+        ..larp_weather::Settings::default()
+    };
+    match larp_weather::start(base, settings) {
+        Ok(()) => {
+            tracing::info!("weather: varied weather on, variance {}", variance.name());
+            true
+        }
+        Err(e) => {
+            tracing::warn!("weather: varied weather left off: {}", e.0);
+            false
+        }
+    }
+}
+
+/// Installs the varied weather if it is asked for, else (or if it cannot
+/// start) the dynamic weather and season fixes, in the mapped image at `base`
 /// if this build has a weather hook table (`larp_game::hooks::Hooks::weather`).
-/// Call before the title runs.
+/// Call after the settings are loaded and before the title runs.
 pub fn install(blake3_hex: &str, base: usize) {
+    if larp_hle::settings::patch(larp_game::settings::Patch::VariedWeather) && install_varied(base) {
+        if env_enabled() {
+            tracing::info!("weather: LARP_WEATHER_FIX=1 is left out: the varied weather takes its place");
+        }
+        return;
+    }
     if !env_enabled() {
         tracing::debug!("weather: not installed (LARP_WEATHER_FIX=1 installs the fixes)");
         return;
@@ -1288,7 +1341,25 @@ pub fn install(blake3_hex: &str, base: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AT, AtomicUsize, Ordering, install_all_atomic, parse_enabled};
+    use super::{AT, AtomicUsize, Ordering, install_all_atomic, parse_enabled, variance};
+
+    #[test]
+    fn variance_names_and_the_default() {
+        use larp_weather::Variance;
+        for (text, want) in [
+            (None, Variance::High),
+            (Some(""), Variance::High),
+            (Some("low"), Variance::Low),
+            (Some(" Medium "), Variance::Medium),
+            (Some("EXTREME"), Variance::Extreme),
+        ] {
+            assert_eq!(variance(text), (want, None), "{text:?}");
+        }
+        let (v, why) = variance(Some("wild"));
+        assert_eq!(v, Variance::High);
+        assert!(why.unwrap().contains("wild"));
+        assert_eq!(larp_game::settings::Patch::VariedWeather.modes(), ["varied"]);
+    }
 
     /// The fixes are opt-in: unset, and everything but `1`, leaves the title
     /// exactly as it is.
