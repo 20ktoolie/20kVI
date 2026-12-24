@@ -313,6 +313,15 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_RT_COMPACT_PREBUILT",
     "LARP_RT_COMPACT_MOST",
     "LARP_RT_SLAB_HEAPS",
+    // The parts from larp-more-better that patch the title's CPU code.
+    "LARP_CRASH_GUARDS",
+    "LARP_JOBPOOL_SCALE",
+    "LARP_JOBPOOL_LOG",
+    "LARP_VEH_FREELIST_GUARD",
+    "LARP_VEH_REALLOC_FREE",
+    "LARP_VEH_LOCK",
+    "LARP_RECSET_GUARD",
+    "LARP_CHILD_GUARD",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 3] = ["LARP_PRELOAD_", "LARP_LOG_", "LARP_FRAME_WARP"];

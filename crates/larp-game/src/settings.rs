@@ -128,6 +128,29 @@ pub enum Target {
     /// DirectStorage sources read ahead into the system file cache
     /// (`larp_hle::modules::readahead`): 0 off, 1 on.
     ReadAhead,
+    /// One of the parts taken from larp-more-better ([`Patch`]): 0 the
+    /// title's own code, 1 ours.
+    Patch(Patch),
+}
+
+/// A part taken from larp-more-better 0.8.1 (GPL-3.0-or-later), each off
+/// unless asked for and read once, before the title runs
+/// ([`Target::Patch`], `larp_hle::settings::patch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Patch {
+    /// Five guards against known crashes and freezes (`apps/larp` `jobpool`,
+    /// `poolfull`, `vehfree`, `larp_hle` `recguard`, `crashguard`).
+    CrashGuards,
+}
+
+impl Patch {
+    /// Words its variable takes for "on" beside the usual ones: the part
+    /// itself reads which of its modes they name.
+    pub const fn modes(self) -> &'static [&'static str] {
+        match self {
+            Patch::CrashGuards => &[],
+        }
+    }
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -174,6 +197,7 @@ impl Target {
             Target::FastCpuJobs => Some("off"),
             Target::LoadBoost => Some("off"),
             Target::UnderwaterGlass => Some("off"),
+            Target::Patch(_) => Some("off"),
             Target::ReadAhead => Some("off"),
             Target::DrawScale
             | Target::CrowdDensity
@@ -222,6 +246,7 @@ impl Target {
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
+            | Target::Patch(_)
             | Target::ReadAhead => false,
         }
     }
@@ -879,6 +904,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_UNDERWATER_GLASS"),
     },
     Setting {
+        key: "crash_guards",
+        page: Page::Picture,
+        label: "Crash guards",
+        about: "Experimental, game build 1.0.2.1 only. Five guards against known crashes and freezes of long or heavy sessions: job contexts running out, a full element pool, loops in the vehicle buffer list, record sets past 64 KB and child objects that are gone (from larp-more-better).",
+        target: Target::Patch(Patch::CrashGuards),
+        choices: SWITCH,
+        when: When::Start("the title's code is patched for it once, before it runs"),
+        env: Some("LARP_CRASH_GUARDS"),
+    },
+    Setting {
         key: "read_ahead",
         page: Page::Picture,
         label: "Read-ahead",
@@ -1477,6 +1512,22 @@ mod tests {
                 assert!(SETTINGS[n + 1..].iter().all(|o| o.env != Some(env)), "{env}");
             }
         }
+    }
+
+    #[test]
+    fn the_parts_from_larp_more_better_are_start_only_switches_defaulting_to_off() {
+        let parts = [("crash_guards", Patch::CrashGuards, "LARP_CRASH_GUARDS")];
+        for (key, patch, env) in parts {
+            let s = SETTINGS.iter().find(|s| s.key == key).expect(key);
+            assert_eq!(s.target, Target::Patch(patch));
+            assert_eq!(s.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(), [("off", 0.0), ("on", 1.0)]);
+            assert_eq!(s.target.layer_default(), Some("off"));
+            assert!(!s.target.in_block());
+            assert!(matches!(s.when, When::Start(_)));
+            assert_eq!(s.env, Some(env));
+        }
+        let listed = SETTINGS.iter().filter(|s| matches!(s.target, Target::Patch(_))).count();
+        assert_eq!(listed, parts.len());
     }
 
     #[test]

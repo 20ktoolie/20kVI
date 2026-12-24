@@ -35,7 +35,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+use larp_game::settings::{BLOCK_SIZE, Kind, Patch, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
 #[cfg(test)]
 pub(crate) use menu::first_binding_row;
@@ -319,6 +319,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
                 _ => None,
             }
         }
+        Target::Patch(p) => parse_patch_env(p, &text),
         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
             "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
@@ -441,6 +442,8 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::ReadAhead => {}
         // Read once, before the title runs, through [`underwater_glass`].
         Target::UnderwaterGlass => {}
+        // Read once, before the title runs, through [`patch`].
+        Target::Patch(_) => {}
         Target::StreamLookahead => larp_gpu::lookahead::ask(value.unwrap_or(0.0) as f32),
         Target::StreamReach => larp_gpu::lookahead::set_reach(value.unwrap_or(1.0) as f32),
         Target::TreeLodDistance => TREE_LOD_DISTANCE.store((value.unwrap_or(1.0) as f32).to_bits(), Ordering::Relaxed),
@@ -498,6 +501,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::FastCpuJobs
         | Target::LoadBoost
         | Target::UnderwaterGlass
+        | Target::Patch(_)
         | Target::ReadAhead
         | Target::DrawScale
         | Target::PanelScale
@@ -799,6 +803,26 @@ pub fn underwater_glass() -> bool {
     })
 }
 
+/// A part's variable: the on and off words, or one of the part's own modes
+/// ([`Patch::modes`]), which are on too.
+fn parse_patch_env(patch: Patch, text: &str) -> Option<f64> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" | "no" => Some(0.0),
+        "1" | "on" | "true" | "yes" => Some(1.0),
+        t => patch.modes().contains(&t).then_some(1.0),
+    }
+}
+
+/// Whether this run asks for one of the parts taken from larp-more-better
+/// (its key `on`, or its variable; not before the settings are loaded): for
+/// the code that places it before the title runs.
+pub fn patch(which: Patch) -> bool {
+    let guard = state();
+    guard.as_ref().is_some_and(|s| {
+        s.opts.iter().find(|o| o.def.target == Target::Patch(which)).and_then(Opt::written).is_some_and(|v| v >= 0.5)
+    })
+}
+
 /// Whether this run asks for the read-ahead (`read_ahead = on`; not before
 /// the settings are loaded): for `modules::dstorage` as its workers start.
 pub fn read_ahead() -> bool {
@@ -1051,6 +1075,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
+            | Target::Patch(_)
             | Target::ReadAhead => None,
         }
     }
@@ -1106,6 +1131,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FastCpuJobs
             | Target::LoadBoost
             | Target::UnderwaterGlass
+            | Target::Patch(_)
             | Target::ReadAhead => {}
         }
     }

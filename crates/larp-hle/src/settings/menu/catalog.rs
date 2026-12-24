@@ -247,6 +247,8 @@ options! {
             "Brings back missing rain in free roam. Missions and cutscenes keep their own rain."),
     }
     EXPERIMENTAL("Experimental") {
+        "crash_guards" => row("Crash guards",
+            "Guards against five known crashes and freezes in long or busy sessions (from larp-more-better). Takes effect after a restart."),
         "neural_rendering" => row("Neural Rendering",
             "DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. \
              Download the runtimes on the launcher's System page first."),

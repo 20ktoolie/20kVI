@@ -519,6 +519,62 @@ pub struct TreeLod {
     pub coverage: CallSite,
 }
 
+/// A title pool whose take traps (`int3`) when its free list is empty or
+/// its storage was never made (`apps/larp` `poolfull.rs`). The take's other
+/// empty return is already checked by every caller, so the trap is turned
+/// into a jump to it, and the take is detoured to count the empty returns
+/// that met a full or unbacked pool.
+#[derive(Debug, Clone, Copy)]
+pub struct PoolFull {
+    /// `take(kind, source, key, flag, extra) -> element or 0`.
+    pub take: Function,
+    /// The take's empty return (`xor edi, edi; jmp` to the epilogue), then
+    /// the trap both pool checks branch to and the `xor edi, edi` after it:
+    /// `new` makes the trap a short jump back to the empty return.
+    pub trap: Load,
+    /// The title's global that points at the pool, and in the pool its
+    /// storage pointer, element count, elements in use and free-list head.
+    pub pool: usize,
+    pub storage_at: usize,
+    pub count_at: usize,
+    pub in_use_at: usize,
+    pub head_at: usize,
+    /// The free-list head's low 32 bits when no element is free.
+    pub empty: u32,
+}
+
+/// The frame task graph's pool of parallel-for batch contexts (`apps/larp` `jobpool.rs`):
+/// scaled at boot so heavy frames do not run out of batch contexts and hit `int3` at title+0x8F67E7.
+#[derive(Debug, Clone, Copy)]
+pub struct JobPool {
+    pub size_lookup: CallSite,
+    pub lookup: usize,
+    pub hash: u32,
+    pub default: u32,
+    pub pool: usize,
+    pub element_size_at: usize,
+    pub count_at: usize,
+    pub in_use_at: usize,
+    pub element_size: u32,
+}
+
+/// The vehicles' GPU buffer pool's free list, its walks guarded against loops (`apps/larp` `vehfree.rs`).
+#[derive(Debug, Clone, Copy)]
+pub struct VehFreeList {
+    pub first_fit: Function,
+    pub last_fit: Function,
+    pub free: Function,
+    pub count: usize,
+    pub table: usize,
+    pub first_free: usize,
+    pub head: usize,
+    pub sentinel: usize,
+    pub header: usize,
+    pub header_len: usize,
+    pub records: usize,
+    pub record_count: usize,
+}
+
 /// PengVIn `crates/pengvin-game/src/hooks/effects.rs` (GPL-3.0): in the
 /// title's set-up of a pass's shared resources (0x204CB0), the test of the
 /// pass type that sends types 0xB and 0x2B to bind the title's black texture
@@ -1374,6 +1430,13 @@ pub struct Hooks {
     pub native_jobs: Option<NativeJobs>,
     /// Glass under water keeps its scene copy (`apps/larp` `glass_scene`).
     pub glass_scene: Option<GlassScene>,
+    /// larp-more-better 0.8.1 (GPL-3.0-or-later): a full element pool's take
+    /// (`apps/larp` `poolfull`).
+    pub pool_full: Option<PoolFull>,
+    /// The job contexts' pool (`apps/larp` `jobpool`), from the same.
+    pub job_pool: Option<JobPool>,
+    /// The vehicle buffer pool's lists (`apps/larp` `vehfree`), from the same.
+    pub veh_free_list: Option<VehFreeList>,
     pub instance_list: Option<InstanceList>,
     pub record_room: Option<RecordRoom>,
     pub speech: Option<Speech>,
@@ -2154,6 +2217,50 @@ const HOOKS: &[Hooks] = &[Hooks {
         fade: CallSite { rva: 0x4E6_538F, bytes: [0xE8, 0x4C, 0x03, 0x00, 0x00] },
         selection: CallSite { rva: 0x4EC_70D1, bytes: [0xE8, 0x0A, 0x6F, 0x1A, 0xFB] },
         coverage: CallSite { rva: 0xDE_1E4B, bytes: [0xE8, 0x10, 0x21, 0x39, 0x04] },
+    }),
+    pool_full: Some(PoolFull {
+        take: Function {
+            rva: 0xC3_2580,
+            entry: &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53],
+            rip_relative: &[],
+        },
+        trap: Load {
+            rva: 0xC3_263B,
+            old: &[0x31, 0xFF, 0xE9, 0xA6, 0x00, 0x00, 0x00, 0xCC, 0x31, 0xFF],
+            new: &[0x31, 0xFF, 0xE9, 0xA6, 0x00, 0x00, 0x00, 0xEB, 0xF7, 0xCC],
+        },
+        pool: 0xA9E_C960,
+        storage_at: 0x0,
+        count_at: 0xC,
+        in_use_at: 0x10,
+        head_at: 0x20,
+        empty: 0x1_FFFE,
+    }),
+    job_pool: Some(JobPool {
+        // `call sub_1450CEF40` at title+0x5ADA160 in `sub_145ADA140`.
+        size_lookup: CallSite { rva: 0x5AD_A160, bytes: [0xE8, 0xDB, 0x4D, 0x5F, 0xFF] },
+        lookup: 0x50C_EF40,
+        hash: 0x2B86_8553,
+        default: 1,
+        pool: 0x99A_AD38,
+        element_size_at: 0x8,
+        count_at: 0xC,
+        in_use_at: 0x10,
+        element_size: 0x9660,
+    }),
+    veh_free_list: Some(VehFreeList {
+        first_fit: Function { rva: 0x262_6830, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20], rip_relative: &[] },
+        last_fit: Function { rva: 0x262_6930, entry: &[0x56, 0x48, 0x83, 0xEC, 0x20], rip_relative: &[] },
+        free: Function { rva: 0xAD_5100, entry: &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55], rip_relative: &[] },
+        count: 0x908_F01C,
+        table: 0x908_F020,
+        first_free: 0x908_F02E,
+        head: 0x908_F030,
+        sentinel: 0x908_F032,
+        header: 0x908_F018,
+        header_len: 0x30,
+        records: 0x908_EFF0,
+        record_count: 0x908_F040,
     }),
     // `mov eax, esi; or eax, 0x20; cmp eax, 0x2B`, before `je 0x20533E`. Every
     // branch to these bytes lands on the first one.

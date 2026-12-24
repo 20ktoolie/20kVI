@@ -2860,6 +2860,34 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
     }
 }
 
+/// The five guards of `crash_guards = on` in the image at `base` (`size`
+/// bytes), if asked for: more job contexts (`crate::jobpool`), a full
+/// element pool's take (`crate::poolfull`), the vehicle buffer pool's lists
+/// (`crate::vehfree`), 16-bit record sets (`larp_hle::recguard`) and child
+/// entities that are gone (`larp_hle::crashguard`). Each checks its own
+/// bytes and can be turned off by its own variable. Call before the title
+/// runs.
+pub fn crash_guards(blake3_hex: &str, base: usize, size: usize) {
+    use larp_game::settings::Patch;
+    if !larp_hle::settings::patch(Patch::CrashGuards) {
+        return;
+    }
+    let known = larp_game::hooks::hooks(blake3_hex).is_some();
+    crate::jobpool::install(blake3_hex, base);
+    crate::poolfull::install(blake3_hex, base);
+    crate::vehfree::install(blake3_hex, base, size);
+    // SAFETY: the mapped title image of `size` bytes; no title thread runs yet.
+    unsafe {
+        larp_hle::crashguard::install(blake3_hex, base);
+        larp_hle::recguard::install(base, size, known);
+    }
+    if known {
+        println!("crash guards   placed; the log names each (crash_guards = off removes them)");
+    } else {
+        println!("crash guards   none for this game version");
+    }
+}
+
 /// Glass under water keeps the scene copy the title makes for it
 /// (`underwater_glass = on`, `crate::glass_scene`) in the image at `base`,
 /// if asked for and it is a build we have the site for. Call before the
